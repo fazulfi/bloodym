@@ -76,6 +76,7 @@ pub struct State {
     pub side_compact: bool = false
     pub side_w: u32 = 272
     pub selected: u64 = 0
+    pub line: Option<u64> = .None
     pub query: str = ""
     pub search_editing: bool = false
     pub searching: bool = false

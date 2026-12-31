@@ -39,7 +39,7 @@ priv fn draw_name(mut v: ui.View<Msg>, look: Covers, s: State, t: core.Track, pl
 
 priv fn draw_enqueue(mut v: ui.View<Msg>, look: Covers, idx: u32, over: bool, w: f32) {
     if !over || w == 0.0 { return v.spacer("add", px(w), px(1.0)) }
-    icon(mut v, look, "add", "enqueue", "Add to queue", Glyph { box: w, size: 19.0 }, .Enqueue(idx))
+    icon(mut v, look, "add", "enqueue", "Add to queue", Glyph { box: w, size: 19.0 }, .Core(.Enqueue(idx)))
 }
 
 priv fn draw_tail(mut v: ui.View<Msg>, look: Covers, s: State, idx: u32, t: core.Track, over: bool) {
@@ -67,4 +67,5 @@ fn draw_song(mut v: ui.View<Msg>, look: Covers, s: State, rows: Vec<u32>, i: u64
             draw_tail(mut v, look, s, idx, t, over)
         }
     }
+    song_rolls(mut v, Aim { song: idx }) { dy => .Scroll(dy) }
 }

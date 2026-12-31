@@ -108,6 +108,7 @@ priv fn draw_playing(mut v: ui.View<Msg>, look: Covers, s: State, side: f32) {
         }
         heart(mut v, look, "like", s.liked_now(), 36.0, 23.0, .Core(.ToggleLikeNow))
     }
+    if s.now_aim() is .Some(aim) { v.on_input { move e => menu_press(e, aim) } }
 }
 
 priv fn draw_big_play(mut v: ui.View<Msg>, look: Covers, s: State) {

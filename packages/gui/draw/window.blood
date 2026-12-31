@@ -11,10 +11,15 @@ pub fn draw(mut v: ui.View<Msg>, look: Covers, s: State) {
         if risen < 1.0 { draw_room(mut v, look, s) }
         if risen > 0.0 { draw_stage(mut v, look, s, risen) }
         v.col("low", ui.Box { h: .Fill, justify: .End }) { v => draw_bar(mut v, look, s) }
-        if s.core.palette is .Some(p) { draw_palette(mut v, look, s, p) }
+        draw_over(mut v, look, s)
         draw_toast(mut v, s)
         bind_keys(mut v, s)
     }
+}
+
+priv fn draw_over(mut v: ui.View<Msg>, look: Covers, s: State) {
+    let .Some(p) = s.core.palette else { return }
+    if p.about.is_empty() { draw_palette(mut v, look, s, p) } else { draw_menu(mut v, look, s, p) }
 }
 
 priv fn draw_room(mut v: ui.View<Msg>, look: Covers, s: State) {
@@ -74,6 +79,7 @@ priv fn plain_keys(s: State) -> Vec<(ui.KeyIn, Msg)> {
         (ch('f'), .Core(.ToggleLikeNow)),
         (ch('b'), .Core(.ToggleSidebar)),
         (ch('i'), .Stage),
+        (ch('o'), .MenuKey),
         (ch('l'), s.words_press()),
         (ch('q'), s.list_press()),
     ]
@@ -85,4 +91,8 @@ priv fn bind_keys(mut v: ui.View<Msg>, s: State) {
     for (key, msg) in chords() { v.key(key, mods, msg.clone()) }
     if s.core.palette is .Some(_) { return }
     for (key, msg) in plain_keys(s) { v.key(key, ui.Mods {}, msg.clone()) }
+    v.key(.F { n: 10 }, ui.Mods { shift: true }, .MenuKey)
+    if !s.picked { return }
+    v.key(ch('a'), ui.Mods {}, .Core(.QueueSelected))
+    v.key(ch('A'), ui.Mods { shift: true }, .Core(.NextSelected))
 }

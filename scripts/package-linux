@@ -52,7 +52,7 @@ Section: sound
 Priority: optional
 Homepage: https://github.com/gusquadri/bloodym
 Depends: ${libs#shlibs:Depends=}, libvulkan1, ca-certificates, $HELPERS
-Recommends: mesa-vulkan-drivers, gnome-keyring
+Recommends: mesa-vulkan-drivers, gnome-keyring, fonts-noto-cjk
 Description: YouTube Music without the browser
  A fast native player with a desktop window, a terminal interface
  and its own audio engine.

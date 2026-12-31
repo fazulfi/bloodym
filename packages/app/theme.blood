@@ -1,19 +1,19 @@
 namespace bloodym
 
-pub fn c_back() -> tui.Color { tui.Color.hex(0x0a0708) }
-pub fn c_side() -> tui.Color { tui.Color.hex(0x070505) }
-pub fn c_bar() -> tui.Color { tui.Color.hex(0x0e0a0b) }
-pub fn c_raised() -> tui.Color { tui.Color.hex(0x171213) }
-pub fn c_selected() -> tui.Color { tui.Color.hex(0x28161a) }
-pub fn c_border() -> tui.Color { tui.Color.hex(0x2a1f21) }
-pub fn c_text() -> tui.Color { tui.Color.hex(0xf6f0f0) }
-pub fn c_dim() -> tui.Color { tui.Color.hex(0xb5aaac) }
-pub fn c_faint() -> tui.Color { tui.Color.hex(0x8b7f81) }
-pub fn c_blood() -> tui.Color { tui.Color.hex(0xe0122f) }
-pub fn c_bright() -> tui.Color { tui.Color.hex(0xff3550) }
-pub fn c_vein_track() -> tui.Color { tui.Color.hex(0x2d181c) }
+pub fn c_back() -> ui.tokens.PackedColor { ui.tokens.PackedColor.hex(0x0a0708) }
+pub fn c_side() -> ui.tokens.PackedColor { ui.tokens.PackedColor.hex(0x070505) }
+pub fn c_bar() -> ui.tokens.PackedColor { ui.tokens.PackedColor.hex(0x0e0a0b) }
+pub fn c_raised() -> ui.tokens.PackedColor { ui.tokens.PackedColor.hex(0x171213) }
+pub fn c_selected() -> ui.tokens.PackedColor { ui.tokens.PackedColor.hex(0x28161a) }
+pub fn c_border() -> ui.tokens.PackedColor { ui.tokens.PackedColor.hex(0x2a1f21) }
+pub fn c_text() -> ui.tokens.PackedColor { ui.tokens.PackedColor.hex(0xf6f0f0) }
+pub fn c_dim() -> ui.tokens.PackedColor { ui.tokens.PackedColor.hex(0xb5aaac) }
+pub fn c_faint() -> ui.tokens.PackedColor { ui.tokens.PackedColor.hex(0x8b7f81) }
+pub fn c_blood() -> ui.tokens.PackedColor { ui.tokens.PackedColor.hex(0xe0122f) }
+pub fn c_bright() -> ui.tokens.PackedColor { ui.tokens.PackedColor.hex(0xff3550) }
+pub fn c_vein_track() -> ui.tokens.PackedColor { ui.tokens.PackedColor.hex(0x2d181c) }
 
-priv fn pen(c: tui.Color, bold: bool) -> tui.InkPen {
+priv fn pen(c: ui.tokens.PackedColor, bold: bool) -> tui.InkPen {
     tui.InkPen { foreground: c, attributes: if bold { ui.tokens.ATTR_BOLD } else { 0u16 } }
 }
 

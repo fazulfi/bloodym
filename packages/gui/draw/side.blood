@@ -132,7 +132,7 @@ priv fn find_tip(mut v: ui.View<Msg>, s: State) -> Option<(str, f32)> {
 fn draw_side_tip(mut v: ui.View<Msg>, s: State) {
     if s.side_open() > 0.0 || s.flow.side_x > 0.0 { return }
     let .Some((label, y)) = find_tip(mut v, s) else { return }
-    let w = std.f32.min(v.measure_text(label, ui.Font.sized(14.0, MEDIUM)) + 28.0, 300.0)
+    let w = std.f32.min(measure(mut v, label, type_of(14.0, MEDIUM, TEXT)) + 28.0, 300.0)
     float(mut v, "tip", s.side_w() + 6.0, y - 17.0, w, 34.0) { v =>
         v.row("r", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(13.0, 0.0) }) { v => line(mut v, "t", label, .Fill, type_of(14.0, MEDIUM, TEXT)) }
     }

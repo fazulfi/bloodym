@@ -100,7 +100,7 @@ priv fn dispatch(args: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Host, std.
 
 pub fn main() -> u8 {
     let dns_key = std.crypto.SipKey.from_bytes([0x62u8, 0x6c, 0x6f, 0x6f, 0x64, 0x79, 0x6d, 0x31, 0x32, 0x30, 0x32, 0x36, 0x66, 0x61, 0x73, 0x74])
-    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, ui.WindowHost, std.sys.ProcSys, std.os.Libc, std.os.ExitCleanup, audio.Native, innertube.JscUnlock, innertube.SixLine.Live, Glass, NowCenter } {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, tls.Unaudited, ui.WindowHost, std.sys.ProcSys, std.os.Libc, std.os.ExitCleanup, audio.Native, innertube.JscUnlock, innertube.SixLine.Live, Glass, NowCenter } {
         provide { http.HostLookup.CachedWithKey(dns_key, DNS_TTL_NS) } {
             provide { http.Client.Live } {
                 provide { http.Client.Decompress(MAX_DECOMPRESS_BYTES) } {

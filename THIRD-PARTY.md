@@ -14,6 +14,7 @@ Bloodym's own code is under the [MIT license](LICENSE). The app also contains th
 | [Microsoft Edge WebView2 SDK](https://learn.microsoft.com/microsoft-edge/webview2/) (headers and static loader), used by `bloodym-signin.exe` | Microsoft WebView2 SDK license | `out/webview2/LICENSE.txt` (fetched by `scripts/webview2-win.ps1`) |
 | [Geist](https://github.com/vercel/geist-font) font | SIL Open Font License 1.1 | `assets/fonts/Geist-OFL.txt` |
 | [Grenze Gotisch](https://github.com/Omnibus-Type/Grenze-Gotisch) font | SIL Open Font License 1.1 | `assets/fonts/GrenzeGotisch-OFL.txt` |
+| [Hind](https://github.com/itfoundry/hind) font, for Hindi on Linux | SIL Open Font License 1.1 | `assets/fonts/Hind-OFL.txt` |
 
 ## FFmpeg
 

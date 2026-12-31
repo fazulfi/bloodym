@@ -6,6 +6,13 @@ pub const MEDIUM: u8 = 18
 pub const HALF: u8 = 19
 pub const BOLD: u8 = 20
 pub const DIGITS: u8 = 21
+pub const HINDI: u8 = 22
+pub const HINDI_BOLD: u8 = 23
+pub const KANA: u8 = 24
+pub const KANA_BOLD: u8 = 25
+pub const HAN: u8 = 26
+pub const HAN_BOLD: u8 = 27
+pub const HINDI_TALL: f32 = 1.6
 
 pub const BACK: u32 = 0x0a0708
 pub const SIDE: u32 = 0x070505
@@ -18,26 +25,34 @@ pub const BLOOD: u32 = 0xe0122f
 pub const BRIGHT: u32 = 0xff3550
 pub const DEFAULT_TINT: u32 = 0x4a0d18
 
-pub fn font_table() -> Vec<(u8, u8, str)> {
-    [
-        (TITLES, 3u8, "gothic-title"),
-        (REGULAR, 0u8, "geist-regular"),
-        (MEDIUM, 1u8, "geist-medium"),
-        (HALF, 2u8, "geist-half"),
-        (BOLD, 3u8, "geist-bold"),
-        (DIGITS, 0u8, "geist-regular"),
+priv fn font_table(dir: str) -> Vec<(u8, u8, str)> {
+    let fonts = [
+        (TITLES, 3u8, "$dir/gothic-title.ttf"),
+        (REGULAR, 0u8, "$dir/geist-regular.ttf"),
+        (MEDIUM, 1u8, "$dir/geist-medium.ttf"),
+        (HALF, 2u8, "$dir/geist-half.ttf"),
+        (BOLD, 3u8, "$dir/geist-bold.ttf"),
+        (DIGITS, 0u8, "$dir/geist-regular.ttf"),
+        (HINDI, 0u8, "$dir/hind-regular.ttf"),
+        (HINDI_BOLD, 3u8, "$dir/hind-bold.ttf"),
     ]
+    if on_mac() { return fonts }
+    fonts.push((KANA, 0u8, "Noto Sans CJK JP"))
+    fonts.push((KANA_BOLD, 3u8, "Noto Sans CJK JP"))
+    fonts.push((HAN, 0u8, "Noto Sans CJK SC"))
+    fonts.push((HAN_BOLD, 3u8, "Noto Sans CJK SC"))
+    fonts
 }
 
 pub fn install_fonts<WinId, Msg>(mut r: ui.app.Runner<WinId, Msg>, dir: str) needs { ui.WindowHost } {
-    for (face, weight, file) in font_table() {
-        r.font(face, "$dir/$file.ttf", weight)
+    for (face, weight, spec) in font_table(dir) {
+        r.font(face, spec, weight)
     }
 }
 
 pub fn set_type(mut sh: ui.Window, dir: str) needs { ui.WindowHost } {
-    for (face, weight, file) in font_table() {
-        let _ = sh.font(face, "$dir/$file.ttf", weight)
+    for (face, weight, spec) in font_table(dir) {
+        let _ = sh.font(face, spec, weight)
     }
     let _ = sh.font_features(DIGITS, "tnum")
 }
@@ -58,6 +73,45 @@ pub fn pad(left: f32, top: f32, right: f32, bottom: f32) -> ui.Insets {
 
 pub fn type_of(size: f32, face: u8, rgb: u32) -> ui.Style {
     ui.Style { color: .Some(ink(rgb)), font: ui.Font.sized(size, face) }
+}
+
+pub fn hindi_at(text: str) -> Option<u64> {
+    if on_mac() { return .None }
+    for i in 1..text.len() {
+        if text.byte(i - 1) == 0xe0 && (text.byte(i) == 0xa4 || text.byte(i) == 0xa5) { return .Some(i - 1) }
+    }
+    .None
+}
+
+pub fn split_hindi(text: str) -> (str, str) {
+    let at = hindi_at(text) ?? 0
+    (text[0..at].clone(), text[at..text.len()].clone())
+}
+
+pub fn is_han_or_kana(c: u32) -> bool { c >= 0x3000 && c <= 0x9fff }
+
+priv fn is_hangul(c: u32) -> bool { c >= 0xac00 && c <= 0xd7a3 }
+
+pub fn eastern_faces(text: str) -> Option<(u8, u8)> {
+    let faces: Option<(u8, u8)> = .None
+    for c in text.chars() {
+        if c >= 0x3040 && c <= 0x30ff { return .Some((KANA, KANA_BOLD)) }
+        if is_han_or_kana(c) || is_hangul(c) { faces = .Some((HAN, HAN_BOLD)) }
+    }
+    faces
+}
+
+priv fn faces_for(text: str) -> Option<(u8, u8)> {
+    if on_mac() { return .None }
+    if hindi_at(text) is .Some(_) { return .Some((HINDI, HINDI_BOLD)) }
+    eastern_faces(text)
+}
+
+pub fn suited(text: str, st: ui.Style) -> ui.Style {
+    if st.font.face >= HINDI { return st }
+    let .Some((light, heavy)) = faces_for(text) else { return st }
+    let face = match st.font.face { REGULAR | MEDIUM => light, _ => heavy }
+    ui.Style { font: ui.Font { face, ..st.font }, ..st }
 }
 
 pub fn digits(size: f32, rgb: u32, align: ui.TextAlign) -> ui.Style {

@@ -1,0 +1,39 @@
+namespace core
+
+fn on_menu(mut s: State, move msg: Msg) {
+    match move msg {
+        .OpenMenu { song, line } => open_menu(mut s, song, line)
+        .MenuSelected => menu_selected(mut s)
+        _ => if s.play.track is .Some(idx) { open_menu(mut s, idx, .None) }
+    }
+}
+
+priv fn menu_selected(mut s: State) {
+    if s.line_song() is .Some((at, song)) { return open_menu(mut s, song, .Some(at)) }
+    if s.selected_item() is .Some(.Song(idx)) { open_menu(mut s, idx, .None) }
+}
+
+priv fn open_menu(mut s: State, song: u32, line: Option<u64>) {
+    let .Some(t) = s.lib.tracks.get_view(song.to_u64()) else { return }
+    let found = if line is .Some(at) { s.line_deeds(song, at) } else { song_deeds(song) }
+    s.search_editing = false
+    s.palette = .Some(Palette { about: t.title.clone(), found })
+}
+
+priv fn song_deeds(song: u32) -> Vec<Hit> {
+    [
+        Hit { label: "Play next", keys: "A", msg: .PlayNext(song) },
+        Hit { label: "Add to queue", keys: "a", msg: .Enqueue(song) },
+    ]
+}
+
+priv fn State.line_deeds(s: State, song: u32, at: u64) -> Vec<Hit> {
+    let out: Vec<Hit> = []
+    if at > 0 {
+        out.push(Hit { label: "Play next", keys: "A", msg: .MoveLine { song, from: at, to: 0 } })
+        out.push(Hit { label: "Move up", keys: "K", msg: .MoveLine { song, from: at, to: at - 1 } })
+    }
+    if at + 1 < s.queue.lines() { out.push(Hit { label: "Move down", keys: "J", msg: .MoveLine { song, from: at, to: at + 1 } }) }
+    out.push(Hit { label: "Remove from queue", keys: "x", msg: .DropLine { song, at } })
+    out
+}

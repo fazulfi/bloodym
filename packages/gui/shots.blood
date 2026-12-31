@@ -71,6 +71,13 @@ priv fn palette_scene(mut s: State) {
     core.on(mut s.core, .PaletteInput("sh"))
 }
 
+priv fn menu_scene(mut s: State) {
+    s.core.page = .Playlist { idx: 0 }
+    s.core.drawer = .Queue
+    s.back = [.Page(.Home)]
+    on(mut s, .Menu { aim: Aim { song: s.rows()[1] }, x: 520.0, y: s.page(1).top_of_row(1) + 24.0 }, mut ui.Cmds.new<Msg>())
+}
+
 priv fn account_scene(mut s: State, dir: str) needs { std.sys.Fs } {
     let raw = (try std.sys.Fs.read("$dir/library.json")).ok() ?? []
     s.core.account = .In
@@ -149,6 +156,7 @@ priv fn drawer_scene(mut s: State, name: str, dir: str) needs { std.sys.Fs } {
             s.stage_list = true
         }
         "queue" => s.core.drawer = .Queue
+        "menu" => menu_scene(mut s)
         "liked" => s.core.page = .Liked
         "likes" => likes_scene(mut s, dir)
         "account" => account_scene(mut s, dir)

@@ -1,0 +1,220 @@
+namespace core
+
+priv fn ids_of(q: Queue) -> Vec<u32> { q.upcoming(99) }
+
+test "a song put next follows the one that plays, the last one put comes first, and the list goes on after them" {
+    let q = Queue {}
+    q.start([10u32, 11u32, 12u32], 0)
+    q.play_next(50)
+    q.play_next(51)
+    assert ids_of(q) == [51, 50, 11, 12]
+    assert q.advance(false) == .Some(51u32) && q.advance(false) == .Some(50u32) && q.advance(false) == .Some(11u32)
+}
+
+test "songs added to the queue wait for the end of the list, in order, but not for the radio" {
+    let q = Queue {}
+    q.start([10, 11], 0)
+    q.append_radio([80, 81])
+    q.enqueue(50)
+    q.enqueue(51)
+    assert ids_of(q) == [11, 50, 51, 80, 81]
+    q.extend([12, 81])
+    assert ids_of(q) == [11, 12, 81, 50, 51, 80]
+    let _ = q.skip_ahead(5)
+    q.append_radio([82])
+    q.play_next(60)
+    q.enqueue(61)
+    assert q.current() == .Some(51u32) && ids_of(q) == [60, 61, 80, 82]
+}
+
+test "songs queued before anything plays are played from the first" {
+    let q = Queue {}
+    q.enqueue(5)
+    q.enqueue(6)
+    q.play_next(4)
+    assert q.current() is .None && ids_of(q) == [4, 5, 6] && q.has_next()
+    assert q.advance(true) == .Some(4u32) && q.advance(true) == .Some(5u32) && ids_of(q) == [6]
+}
+
+test "a queue keeps songs put next where they were put when shuffle is turned off again" {
+    let q = Queue {}
+    q.start([1, 2, 3, 4], 1)
+    q.toggle_shuffle()
+    q.play_next(9)
+    q.enqueue(8)
+    assert ids_of(q)[0] == 9 && ids_of(q).len() == 5 && ids_of(q)[4] == 8
+    q.toggle_shuffle()
+    assert q.items == [1, 2, 9, 3, 4, 8] && q.current() == .Some(2u32) && ids_of(q) == [9, 3, 4, 8]
+}
+
+test "a line moves up, down and out of the queue, shuffled or not, and never past its ends" {
+    for shuffle in [false, true] {
+        let q = Queue { shuffle }
+        q.start([1, 2, 3, 4, 5], 0)
+        let was = ids_of(q)
+        q.move_line(0, 2)
+        assert ids_of(q) == [was[1], was[2], was[0], was[3]]
+        q.move_line(2, 0)
+        q.move_line(0, 4)
+        q.move_line(7, 0)
+        assert ids_of(q) == was
+        q.drop_line(1)
+        q.drop_line(9)
+        assert ids_of(q) == [was[0], was[2], was[3]] && q.current() == .Some(1u32)
+        assert q.items.len() == 4 && q.retreat() == .Some(1u32)
+    }
+}
+
+test "removing songs keeps the radio apart from the list" {
+    let q = Queue {}
+    q.start([1, 2], 0)
+    q.append_radio([8, 9])
+    q.enqueue(5)
+    q.drop_line(2)
+    q.drop_line(1)
+    q.extend([3])
+    q.enqueue(6)
+    assert ids_of(q) == [2, 3, 6, 9]
+}
+
+test "a moved song counts for the part of the queue it lands in" {
+    for (from, to, then) in [(2u64, 0u64, [9u32, 2, 3, 5, 8]), (2, 1, [2, 3, 5, 9, 8]), (0, 2, [3, 5, 8, 9, 2])] {
+        let q = Queue {}
+        q.start([1, 2], 0)
+        q.append_radio([8, 9])
+        q.move_line(from, to)
+        q.extend([3])
+        q.enqueue(5)
+        assert ids_of(q) == then
+    }
+}
+
+test "songs put next stay next when shuffle is turned on and off" {
+    let q = Queue {}
+    q.start([1, 2, 3, 4, 5, 6, 7, 8], 2)
+    q.play_next(50)
+    q.move_line(4, 0)
+    q.toggle_shuffle()
+    assert q.current() == .Some(3u32) && q.upcoming(2) == [7, 50] && q.order.len() == 9
+    q.move_line(6, 0)
+    let last = q.upcoming(1)[0]
+    q.toggle_shuffle()
+    assert q.current() == .Some(3u32) && q.upcoming(3) == [last, 7, 50] && q.order.len() == 9
+}
+
+test "a played song put next leaves the rest of the list to shuffle" {
+    let q = Queue { repeat: .All }
+    q.start([1, 2, 3, 4, 5, 6, 7, 8], 7)
+    q.play_next(50)
+    let _ = q.skip_ahead(2)
+    q.toggle_shuffle()
+    assert q.current() == .Some(1u32) && q.upcoming(8) != [2, 3, 4, 5, 6, 7, 8, 50]
+}
+
+priv fn listening() -> State {
+    let s = State {}
+    let ids = [s.lib.intern(Track { id: id.clone(), title: id.clone() }) for id in ["a", "b", "c", "d"]]
+    on(mut s, .PlayListAt { tracks: ids, at: 0 })
+    s.asks = []
+    s
+}
+
+priv fn labels(s: State) -> Vec<str> { if s.palette is .Some(p) { [h.label.clone() for h in p.found] } else { [] } }
+
+test "putting a song next gets it ready and neither stops nor changes what plays" {
+    let s = listening()
+    let (take, orders) = (s.play.take, s.orders.len())
+    on(mut s, .PlayNext(3))
+    assert s.asks == [Ask.Prefetch { video_id: "d" }] && s.toast == "Plays next"
+    assert s.play.track == .Some(0u32) && s.play.take == take && s.orders.len() == orders
+    on(mut s, .Enqueue(1))
+    assert s.queue.upcoming(9) == [3, 1, 2, 3, 1] && s.toast == "Added to queue"
+}
+
+test "a menu about a song leaves the selection alone and does what was picked" {
+    let s = listening()
+    s.selected = 2
+    on(mut s, .OpenMenu { song: 3, line: .None })
+    assert s.palette is .Some(p) && p.about == "d"
+    assert labels(s) == ["Play next", "Add to queue"]
+    on(mut s, .PaletteAccept)
+    assert s.palette is .None && s.selected == 2 && s.queue.peek() == .Some(3u32)
+    on(mut s, .OpenMenu { song: 1, line: .None })
+    on(mut s, .CloseOverlay)
+    assert s.palette is .None && s.queue.items.len() == 5
+}
+
+test "the menu of a line offers only what that line can do" {
+    let s = listening()
+    on(mut s, .OpenMenu { song: 1, line: .Some(0) })
+    assert labels(s) == ["Move down", "Remove from queue"]
+    on(mut s, .OpenMenu { song: 2, line: .Some(1) })
+    assert labels(s) == ["Play next", "Move up", "Move down", "Remove from queue"]
+    on(mut s, .OpenMenu { song: 3, line: .Some(2) })
+    assert labels(s) == ["Play next", "Move up", "Remove from queue"]
+}
+
+test "a line picked before the song changed is still the one that is moved or removed" {
+    let s = listening()
+    on(mut s, .Next)
+    on(mut s, .DropLine { song: 2, at: 1 })
+    assert s.queue.upcoming(9) == [3]
+    on(mut s, .DropLine { song: 1, at: 0 })
+    assert s.queue.upcoming(9) == [3]
+    on(mut s, .PlayNext(1))
+    on(mut s, .Next)
+    on(mut s, .Enqueue(2))
+    on(mut s, .MoveLine { song: 2, from: 2, to: 1 })
+    assert s.queue.upcoming(9) == [2, 3]
+}
+
+test "the lines of the queue are walked, moved and played by keys" {
+    let s = State {}
+    on(mut s, .FocusLines)
+    assert s.line_at() is .None
+    s = listening()
+    on(mut s, .FocusLines)
+    assert s.drawer == .Queue && s.line_song() == .Some((0u64, 1u32))
+    on(mut s, .StepLine(9))
+    assert s.line_song() == .Some((2u64, 3u32))
+    on(mut s, .MoveLine { song: 3, from: 2, to: 1 })
+    assert s.line_song() == .Some((1u64, 3u32))
+    on(mut s, .MenuSelected)
+    assert s.palette is .Some(p) && p.about == "d"
+    on(mut s, .CloseOverlay)
+    on(mut s, .PlayLine)
+    assert s.play.track == .Some(3u32) && s.line_song() == .Some((0u64, 2u32))
+    on(mut s, .FocusLines)
+    assert s.line_at() is .None
+}
+
+test "a shuffled queue keeps a song added or loaded during the radio when shuffle is turned off" {
+    for loads in [false, true] {
+        let q = Queue { shuffle: true }
+        q.start([1, 2, 3], 0)
+        q.append_radio([80, 81, 82])
+        let _ = q.skip_ahead(4)
+        if loads { q.extend([50]) } else { q.enqueue(50) }
+        assert q.current() == .Some(81u32) && ids_of(q) == [50, 82]
+        q.toggle_shuffle()
+        assert q.current() == .Some(81u32) && ids_of(q) == [50, 82]
+    }
+}
+
+test "play starts a queue that was filled before anything played" {
+    let s = State {}
+    for id in ["a", "b"] { on(mut s, .Enqueue(s.lib.intern(Track { id: id.clone() }))) }
+    on(mut s, .TogglePlay)
+    assert s.now_id() == "a" && s.play.status == .Loading && s.queue.lines() == 1
+}
+
+test "the place in the queue is given up with its last song" {
+    let s = State {}
+    for id in ["a", "b"] { on(mut s, .Enqueue(s.lib.intern(Track { id: id.clone() }))) }
+    on(mut s, .Next)
+    on(mut s, .FocusLines)
+    assert s.line_at() == .Some(0u64)
+    on(mut s, .Next)
+    on(mut s, .Enqueue(0))
+    assert s.line_at() is .None
+}

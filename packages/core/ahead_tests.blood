@@ -27,7 +27,7 @@ test "peek names the song that a natural end moves to" {
             let q = Queue { repeat }
             assert q.peek() is .None
             q.start([4u32, 5, 6], at)
-            if queued { q.enqueue(9) }
+            if queued { q.play_next(9) }
             let expected = q.peek()
             assert q.advance(false) == expected
         }
@@ -64,9 +64,10 @@ test "changing what comes next changes what is prepared" {
     s.selected = 2
     s.lib.search_ids = [0, 1, 2]
     s.page = .Search
-    on(mut s, .QueueSelected)
+    on(mut s, .NextSelected)
     assert s.orders[1] == prepare_of(s, "c")
-    s.queue.up_next = []
+    on(mut s, .DropLine { song: 2, at: 0 })
+    s.orders = [Order.Stop, Order.Stop]
     s.queue.repeat = .All
     on(mut s, .CycleRepeat)
     assert s.queue.repeat == .One && s.orders[2] == prepare_of(s, "a")
@@ -85,7 +86,7 @@ test "repeating the list prepares its first song from the last" {
 test "a next song that was withdrawn too late gives way to the right one" {
     let s = near_the_end(["a", "b", "c"], 0)
     let withdrawn = prepared(s)
-    s.queue.enqueue(2)
+    s.queue.play_next(2)
     prepare_ahead(mut s)
     tick_of(mut s, withdrawn, .Playing, 0)
     assert s.play.track == .Some(2u32) && s.play.take > withdrawn

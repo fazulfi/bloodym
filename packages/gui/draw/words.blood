@@ -2,24 +2,53 @@ namespace gui
 
 priv const QUIET_WORDS: u32 = 0x6b5f62
 
-priv fn break_words(mut v: ui.View<Msg>, text: str, size: f32, w: f32) -> Vec<str> {
-    let font = ui.Font.sized(size, BOLD)
-    if v.measure_text(text, font) <= w { return [text.clone()] }
-    let gap = v.measure_text("a a", font) - v.measure_text("aa", font)
+priv const NEVER_LAST: str = "「『（【〈《"
+priv const NEVER_FIRST: str = "」』）】〉》、。，．！？ー…ぁぃぅぇぉっゃゅょァィゥェォッャュョ"
+
+priv fn has_char(marks: str, wanted: u32) -> bool {
+    for c in marks.chars() { if c == wanted { return true } }
+    false
+}
+
+priv fn may_break(before: u32, after: u32) -> bool {
+    if before == ' ' { return true }
+    if !is_han_or_kana(before) && !is_han_or_kana(after) { return false }
+    !has_char(NEVER_LAST, before) && !has_char(NEVER_FIRST, after)
+}
+
+fn pieces(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let (from, at, before): (u64, u64, u32) = (0, 0, 0)
+    while at < text.len() {
+        let next = std.text.decode_char(text, at)
+        let c: u32 = next.c
+        if at > 0 && may_break(before, c) {
+            out.push(text[from..at].clone())
+            from = at
+        }
+        before = c
+        at += next.len
+    }
+    out.push(text[from..text.len()].clone())
+    out
+}
+
+fn break_words(mut v: ui.View<Msg>, text: str, size: f32, w: f32) -> Vec<str> {
+    let st = suited(text, type_of(size, BOLD, TEXT))
+    if measure(mut v, text, st) <= w { return [text.clone()] }
+    let gap = measure(mut v, "a a", st) - measure(mut v, "aa", st)
     let rows: Vec<str> = []
     let (row, wide): (str, f32) = ("", 0.0)
-    for part in text.split(" ") {
-        let more = v.measure_text(part, font)
-        if row.is_empty() {
-            row = part.clone()
-            wide = more
-        } else if wide + gap + more > w {
-            rows.push(row)
-            row = part.clone()
+    for piece in pieces(text) {
+        let more = measure(mut v, piece.trim(), st)
+        let space = if row.ends_with(" ") { gap } else { 0.0 }
+        if !row.is_empty() && wide + space + more > w {
+            rows.push(row.trim().clone())
+            row = piece.clone()
             wide = more
         } else {
-            row = "$row $part"
-            wide += gap + more
+            row.push(piece)
+            wide += space + more
         }
     }
     rows.push(row)
@@ -72,13 +101,13 @@ priv fn draw_sung(mut v: ui.View<Msg>, s: State, i: u64) {
         return v.col_ix(i, ui.Box { h: px(60.0), justify: .End }) { v => line(mut v, "src", s.core.lyrics.source, .Fill, type_of(13.0, REGULAR, FAINT)) }
     }
     let rest = if v.hover_within(v.scope_id().index(i)) { 0xd0c6c8 } else if s.staged() { 0x9a8d90 } else { QUIET_WORDS }
-    let st = ui.Style { color: .Some(mix(ink(rest), ink(0xffffff), s.lit(i))), font: ui.Font.sized(s.verse_size(), BOLD) }
     let text = verse_text(s, i)
+    let st = suited(text, ui.Style { color: .Some(mix(ink(rest), ink(0xffffff), s.lit(i))), font: ui.Font.sized(s.verse_size(), BOLD) })
     let rows = break_words(mut v, text, s.verse_size(), s.words_w())
     v.col_ix(i, ui.Box { h: px(rows.len().to_f32() * s.verse_line() + s.verse_gap()), gap: 0.0, pad: ui.Insets.xy(0.0, s.verse_gap() * 0.5) }) { v =>
         v.on_click(.Sing(i))
         v.describe(0, text)
-        for k in 0..rows.len() { v.text_box("$k", rows[k], .Fill, px(s.verse_line()), v.style(st)) }
+        for k in 0..rows.len() { line_in(mut v, "$k", rows[k], .Fill, s.verse_line(), st) }
     }
 }
 

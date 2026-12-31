@@ -273,6 +273,7 @@ priv fn pick(mut s: State, at: u64) {
         s.pending = ""
     }
     s.core.palette = .Some(move p)
+    s.menu_at = .None
     tell_core(mut s, .PaletteAccept)
     s.ask = s.core.query.clone()
 }
@@ -282,24 +283,19 @@ priv fn open_palette(mut s: State, move kind: core.Msg, mut cmds: ui.Cmds<Msg>) 
     cmds.focus(palette_field())
 }
 
+priv fn pick_and_leave(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
+    pick(mut s, at)
+    cmds.focus(if s.core.search_editing { ask_field() } else { ui.Id.none() })
+}
+
 priv fn on_palette(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .OpenPalette => open_palette(mut s, .OpenPalette, mut cmds)
         .OpenChannels => open_palette(mut s, .OpenChannels, mut cmds)
-        .Pick(at) => {
-            pick(mut s, at)
-            cmds.focus(if s.core.search_editing { ask_field() } else { ui.Id.none() })
-        }
-        _ => escape(mut s, mut cmds)
+        .Pick(at) => pick_and_leave(mut s, at, mut cmds)
+        .Escape => escape(mut s, mut cmds)
+        other => on_menu(mut s, move other, mut cmds)
     }
-}
-
-priv fn enqueue(mut s: State, idx: u32) {
-    s.core.queue.enqueue(idx)
-    core.prefetch_upcoming(mut s.core)
-    core.prepare_ahead(mut s.core)
-    forward_asks(mut s)
-    s.core.toast = "Added to queue"
 }
 
 priv fn move_by(mut s: State, by: i64) {
@@ -313,7 +309,6 @@ priv fn move_by(mut s: State, by: i64) {
 priv fn on_list(mut s: State, move msg: Msg) {
     match move msg {
         .Press { spot, play } => press(mut s, spot, play)
-        .Enqueue(idx) => enqueue(mut s, idx)
         .Move(by) => move_by(mut s, by)
         _ => if s.picked { play_from(mut s, s.page_key(), s.rows(), s.core.selected) }
     }
@@ -411,14 +406,14 @@ priv fn on_flow(mut s: State, move msg: Msg) {
 
 priv fn is_vein(m: Msg) -> bool { m is .Slide(_) | .Drop(_) | .LetGo }
 
-priv fn is_list(m: Msg) -> bool { m is .Press { .. } | .Enqueue(_) | .Move(_) | .Enter }
+priv fn is_list(m: Msg) -> bool { m is .Press { .. } | .Move(_) | .Enter }
 
 priv fn route(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if is_ask(msg) { return on_ask(mut s, move msg, mut cmds) }
     if is_scroll(msg) { return on_scroll(mut s, move msg) }
     if is_list(msg) { return on_list(mut s, move msg) }
     if is_flow(msg) { return on_flow(mut s, move msg) }
-    if msg is .OpenPalette | .OpenChannels | .Pick(_) | .Escape { return on_palette(mut s, move msg, mut cmds) }
+    if is_over(msg) { return on_palette(mut s, move msg, mut cmds) }
     on_account(mut s, move msg, mut cmds)
 }
 

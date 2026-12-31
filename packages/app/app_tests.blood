@@ -60,6 +60,41 @@ test "keyboard shortcuts map to core messages" {
     assert map_event(s, ev_back) == .Some(.SearchInput("pa"))
 }
 
+priv fn press(mut s: core.State, code: u32, mods: u8) {
+    if map_event(s, .Key { code, mods, kind: terminal.KEY_PRESS, key: code }) is .Some(msg) { core.on(mut s, msg) }
+}
+
+priv fn screen(s: core.State) -> tui.TestApp<core.Msg> {
+    let app = tui.TestApp.new<core.Msg>(120, 36)
+    let _ = app.draw { mut v => draw_app(s, mut v) }
+    app
+}
+
+test "a song is put next from its options and the queue is reordered by keys" {
+    provide { std.sys.Host } {
+        let s = seed_demo_state("fixtures")
+        press(mut s, terminal.KEY_ENTER, 0)
+        let was = s.queue.upcoming(9)
+        press(mut s, 'j', 0)
+        press(mut s, 'j', 0)
+        press(mut s, terminal.KEY_F1 + 9, terminal.MOD_SHIFT)
+        let options = screen(s)
+        assert options.contains("Play next") && options.contains("Add to queue") && !options.contains("Cycle repeat")
+        press(mut s, 'z', 0)
+        press(mut s, terminal.KEY_ENTER, 0)
+        assert s.palette is .None && s.selected == 2 && s.queue.peek() == .Some(2u32)
+        press(mut s, terminal.KEY_TAB, 0)
+        press(mut s, 'J', terminal.MOD_SHIFT)
+        assert s.queue.upcoming(2) == [was[0], 2u32] && s.line_song() == .Some((1u64, 2u32))
+        press(mut s, 'x', 0)
+        assert s.queue.upcoming(9) == was
+        assert screen(s).contains("Up next (${was.len()})")
+        press(mut s, terminal.KEY_ESCAPE, 0)
+        press(mut s, 'a', 0)
+        assert s.line_at() is .None && s.queue.upcoming(9)[was.len()] == 2u32
+    }
+}
+
 test "full headless replay exercises innertube, core, tui, and ffmpeg" {
     provide { std.sys.Host, audio.Native } {
         let rep = run_replay("fixtures")

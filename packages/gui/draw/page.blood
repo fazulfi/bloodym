@@ -95,7 +95,7 @@ priv fn draw_head(mut v: ui.View<Msg>, look: Covers, s: State, rows: Vec<u32>) {
 
 fn fit(mut v: ui.View<Msg>, text: str, w: f32) -> f32 {
     for size in [88.0f32, 78.0, 68.0, 58.0, 50.0, 42.0] {
-        if v.measure_text(text, ui.Font.sized(size, TITLES)) <= w { return size }
+        if measure(mut v, text, type_of(size, TITLES, TEXT)) <= w { return size }
     }
     34.0
 }
@@ -119,7 +119,7 @@ priv fn draw_hero_words(mut v: ui.View<Msg>, s: State, hero: Hero, rows: Vec<u32
     let size = fit(mut v, hero.title, s.inner_w() - HERO_ART - 28.0)
     v.col("words", ui.Box { gap: 0.0, justify: .End }) { v =>
         line(mut v, "kind", hero.kind, .Fill, type_of(14.5, MEDIUM, 0xd9cfd0))
-        v.text_box("name", hero.title, .Fill, px(size * 1.24), v.style(type_of(size, TITLES, 0xffffff)))
+        line_in(mut v, "name", hero.title, .Fill, size * 1.24, type_of(size, TITLES, 0xffffff))
         v.describe_heading()
         if !hero.about.is_empty() { line(mut v, "about", hero.about, .Fill, type_of(14.5, REGULAR, 0xc4b9bb)) }
         v.spacer("s", .Fill, px(3.0))
@@ -184,13 +184,13 @@ priv fn draw_bare_head(mut v: ui.View<Msg>, look: Covers, s: State) {
     let (title, name, words) = s.bare_words()
     v.col("bare", ui.Box { h: .Fill, pad: pad(MARGIN, PAGE_TOP, MARGIN, 0.0) }) { v =>
         if !title.is_empty() {
-            v.text_box("t", title, .Fill, px(66.0), v.style(type_of(53.0, TITLES, 0xffffff)))
+            line_in(mut v, "t", title, .Fill, 66.0, type_of(53.0, TITLES, 0xffffff))
             v.describe_heading()
         }
         v.col("in", ui.Box { h: .Fill, gap: 16.0, align: .Center, justify: .Center }) { v =>
             if s.awaits_songs() { return spinner(mut v, "s", 48.0, BLOOD) }
             sign(mut v, look, "i", name, 64.0, 52.0, 0x6a5f61)
-            v.text("w", words, v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(15.5, REGULAR, .Center) }))
+            v.text("w", words, v.style(suited(words, ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(15.5, REGULAR, .Center) })))
         }
     }
 }

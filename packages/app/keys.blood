@@ -24,11 +24,22 @@ priv fn types_text(code: u32, mods: u8) -> bool {
 
 priv fn handle_palette_key(s: core.State, code: u32, mods: u8) -> Option<core.Msg> {
     let .Some(p) = s.palette else { return .None }
+    if match_overlay_key(code) is .Some(m) { return .Some(m) }
+    if p.about.is_empty() { handle_palette_edit(p.text, code, mods) } else { match_menu_step(code) }
+}
+
+priv fn match_overlay_key(code: u32) -> Option<core.Msg> {
     if code == terminal.KEY_ESCAPE { return .Some(.CloseOverlay) }
     if code == terminal.KEY_ENTER { return .Some(.PaletteAccept) }
     if code == terminal.KEY_UP { return .Some(.PaletteMove(-1)) }
     if code == terminal.KEY_DOWN { return .Some(.PaletteMove(1)) }
-    handle_palette_edit(p.text, code, mods)
+    .None
+}
+
+priv fn match_menu_step(code: u32) -> Option<core.Msg> {
+    if code == 'k' { return .Some(.PaletteMove(-1)) }
+    if code == 'j' { return .Some(.PaletteMove(1)) }
+    .None
 }
 
 priv fn handle_palette_edit(text: str, code: u32, mods: u8) -> Option<core.Msg> {
@@ -106,13 +117,53 @@ priv fn match_panel_key(code: u32) -> Option<core.Msg> {
 priv fn match_misc_key(code: u32) -> Option<core.Msg> {
     if code == 'f' { return .Some(.ToggleLikeNow) }
     if code == 'F' { return .Some(.ToggleLikeSelected) }
-    if code == 'a' { return .Some(.QueueSelected) }
     if code == 'q' { return .Some(.Quit) }
     if code == terminal.KEY_ESCAPE { return .Some(.CloseOverlay) }
     .None
 }
 
+fn is_menu_key(code: u32, mods: u8) -> bool {
+    let shifted = (mods & terminal.MOD_SHIFT) != 0
+    code == 'o' || code == terminal.KEY_MENU || (shifted && code == terminal.KEY_F1 + 9)
+}
+
+priv fn match_queue_key(code: u32) -> Option<core.Msg> {
+    if code == 'a' { return .Some(.QueueSelected) }
+    if code == 'A' { return .Some(.NextSelected) }
+    if code == terminal.KEY_TAB { return .Some(.FocusLines) }
+    .None
+}
+
+priv fn match_line_step(code: u32) -> Option<core.Msg> {
+    if code == terminal.KEY_DOWN || code == 'j' { return .Some(.StepLine(1)) }
+    if code == terminal.KEY_UP || code == 'k' { return .Some(.StepLine(-1)) }
+    if code == terminal.KEY_ENTER { return .Some(.PlayLine) }
+    .None
+}
+
+priv fn match_line_change(s: core.State, code: u32) -> Option<core.Msg> {
+    let .Some((at, song)) = s.line_song() else { return .None }
+    if code == 'x' || code == terminal.KEY_DELETE { return .Some(.DropLine { song, at }) }
+    let to = match_line_place(code, at) ?? return .None
+    .Some(.MoveLine { song, from: at, to })
+}
+
+priv fn match_line_place(code: u32, at: u64) -> Option<u64> {
+    if code == 'J' { return .Some(at + 1) }
+    if code == 'K' { return .Some(at - std.num.min(at, 1)) }
+    if code == 'A' { .Some(0) } else { .None }
+}
+
+priv fn match_page_or_line_key(s: core.State, code: u32, mods: u8) -> Option<core.Msg> {
+    if is_menu_key(code, mods) { return .Some(.MenuSelected) }
+    if s.line_at() is .None { return match_normal_key(code) }
+    if match_line_step(code) is .Some(m) { return .Some(m) }
+    if match_line_change(s, code) is .Some(m) { return .Some(m) }
+    match_normal_key(code)
+}
+
 priv fn match_normal_key(code: u32) -> Option<core.Msg> {
+    if match_queue_key(code) is .Some(m) { return .Some(m) }
     if match_nav_key(code) is .Some(m) { return .Some(m) }
     if match_transport_key(code) is .Some(m) { return .Some(m) }
     if match_control_key(code) is .Some(m) { return .Some(m) }
@@ -129,5 +180,5 @@ pub fn map_event(s: core.State, ev: terminal.Event) -> Option<core.Msg> {
     if s.palette is .Some(_) { return handle_palette_key(s, code, mods) }
     if s.search_editing { return handle_search_key(s, code, mods) }
     if (mods & (terminal.MOD_CTRL | terminal.MOD_ALT | terminal.MOD_SUPER)) != 0 { return .None }
-    match_normal_key(code)
+    match_page_or_line_key(s, code, mods)
 }

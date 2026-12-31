@@ -1,0 +1,41 @@
+namespace gui
+
+@derive(Copy, Eq)
+pub struct Aim { pub song: u32, pub line: Option<u64> = .None }
+
+@derive(Copy, Eq)
+pub struct Carry { pub song: u32, pub from: u64, pub to: u64 }
+
+pub fn State.now_aim(s: State) -> Option<Aim> {
+    let .Some(song) = s.core.play.track else { return .None }
+    .Some(Aim { song })
+}
+
+pub fn State.aim_of_line(s: State, line: u64) -> Option<Aim> {
+    let up = s.core.queue.upcoming(line + 1)
+    if line < up.len() { .Some(Aim { song: up[line], line: .Some(line) }) } else { .None }
+}
+
+pub fn Reel.item_at(r: Reel, off: f32, x: f32, y: f32) -> Option<u64> {
+    if x < 0.0 || y < 0.0 || x >= r.across.to_f32() * r.step() { return .None }
+    let place = x / r.step() + off
+    let (col, row) = (place.to_u64(), (y / r.cell_h).to_u64())
+    if row >= r.deep || (place - col.to_f32()) * r.step() > r.cell_w { return .None }
+    r.item(col, row)
+}
+
+pub fn State.picked_aim(s: State) -> Option<Aim> {
+    let rows = s.rows()
+    if s.picked && s.core.selected < rows.len() { .Some(Aim { song: rows[s.core.selected] }) } else { s.now_aim() }
+}
+
+pub fn State.picked_place(s: State) -> (f32, f32) {
+    if !s.picked || s.staged() { return (24.0, s.main_h()) }
+    (s.side_w() + s.main_w() * 0.4, s.page(s.rows().len()).top_of_row(s.core.selected) - s.off + ROW * 0.5)
+}
+
+pub fn State.line_id(s: State, line: u64) -> ui.Id {
+    let window = ui.key("window")
+    let panel = if s.staged() { window.child("stage").child("in").child("parts").child("side") } else { window.child("all").child("up").child("right") }
+    panel.child("rows").index(line)
+}

@@ -17,11 +17,12 @@ priv fn draw_now_drawer(mut v: tui.View<core.Msg>, s: core.State) {
     v.text("Engine: $src", tui.TextOptions { foreground: c_faint() })
 }
 
-priv fn draw_queue_item(mut v: tui.View<core.Msg>, s: core.State, n: u64, idx: u32) {
+priv fn draw_queue_item(mut v: tui.View<core.Msg>, s: core.State, n: u64, idx: u32, here: bool) {
     let .Some(t) = s.lib.tracks.get_view(idx.to_u64()) else { return }
-    v.row(tui.Box { width: .Fill, height: .Fixed { cells: 1 } }) { mut v =>
-        v.text("${n}. ", tui.TextOptions { foreground: c_faint(), width: .Fixed { cells: 4 } })
-        v.text_untrusted(t.title, tui.TextOptions { foreground: c_dim(), width: .Fill })
+    let bg = if here { c_selected() } else { c_side() }
+    v.row(tui.Box { width: .Fill, height: .Fixed { cells: 1 }, background: bg }) { mut v =>
+        v.text("${n}. ", tui.TextOptions { foreground: if here { c_blood() } else { c_faint() }, background: bg, width: .Fixed { cells: 4 } })
+        v.text_untrusted(t.title, tui.TextOptions { foreground: if here { c_text() } else { c_dim() }, background: bg, bold: here, width: .Fill })
     }
 }
 
@@ -33,11 +34,12 @@ priv fn draw_queue_drawer(mut v: tui.View<core.Msg>, s: core.State) {
         v.text_untrusted("▶ ${cur.title}", tui.TextOptions { foreground: c_bright(), bold: true, width: .Fill })
         v.spacer(.Fill, .Fixed { cells: 1 })
     }
-    let up = s.queue.upcoming(18)
-    v.text("Up next (${up.len()})", tui.TextOptions { foreground: c_faint() })
-    for i in 0..up.len() {
-        draw_queue_item(mut v, s, i + 1, up[i])
-    }
+    let total = s.queue.lines()
+    let here = s.line_at()
+    v.text("Up next ($total)", tui.TextOptions { foreground: c_faint() })
+    let (first, end) = row_window(total, here ?? 0, 18)
+    let up = s.queue.upcoming(end)
+    for i in first..end { draw_queue_item(mut v, s, i + 1, up[i], here == .Some(i)) }
 }
 
 priv fn draw_lyrics_drawer(mut v: tui.View<core.Msg>, s: core.State) {
@@ -65,7 +67,7 @@ priv fn draw_drawer_body(mut v: tui.View<core.Msg>, s: core.State) {
 }
 
 pub fn draw_right(mut v: tui.View<core.Msg>, s: core.State) {
-    if s.drawer == .Hidden || v.width() < 96 { return }
+    if s.drawer == .Hidden || (v.width() < 96 && s.line_at() is .None) { return }
     v.col(tui.Box { width: .Fixed { cells: 30 }, height: .Fill, background: c_side(), border: .Single, border_color: c_border(), padding: tui.Insets.all(1) }) { mut v =>
         draw_drawer_body(mut v, s)
     }

@@ -3,12 +3,27 @@ namespace gui
 fn fill_v(h: f32) -> ui.Box { ui.Box { h: px(h) } }
 
 fn line(mut v: ui.View<Msg>, key: str, text: str, w: ui.Sizing, st: ui.Style) {
-    v.text_box(key, text, w, px(std.f32.ceil(st.font.size_pt * 1.42)), v.style(st))
+    line_in(mut v, key, text, w, std.f32.ceil(st.font.size_pt * 1.42), st)
 }
 
-fn wide(mut v: ui.View<Msg>, text: str, st: ui.Style) -> f32 {
-    std.f32.ceil(v.measure_text(text, st.font)) + 2.0
+fn line_in(mut v: ui.View<Msg>, key: str, text: str, w: ui.Sizing, h: f32, st: ui.Style) {
+    if hindi_at(text) is .None { return v.text_box(key, text, w, px(h), v.style(suited(text, st))) }
+    let suit = v.style(suited(text, st))
+    let (lead, rest) = split_hindi(text)
+    let tall = px(std.f32.ceil(st.font.size_pt * HINDI_TALL))
+    v.row(key, ui.Box { w, h: px(h), gap: 0.0, align: .Center }) { v =>
+        if !lead.is_empty() { v.text_box("lead", lead, .Hug, tall, suit) }
+        v.text_box("rest", rest, .Fill, tall, suit)
+    }
 }
+
+fn measure(mut v: ui.View<Msg>, text: str, st: ui.Style) -> f32 {
+    let font = suited(text, st).font
+    let (lead, rest) = split_hindi(text)
+    v.measure_text(lead, font) + v.measure_text(rest, font)
+}
+
+fn wide(mut v: ui.View<Msg>, text: str, st: ui.Style) -> f32 { std.f32.ceil(measure(mut v, text, st)) + 2.0 }
 
 fn word(mut v: ui.View<Msg>, key: str, text: str, st: ui.Style) {
     let w = wide(mut v, text, st)
@@ -120,7 +135,9 @@ priv fn draw_letter(mut v: ui.View<Msg>, name: str, size: f32) {
     let lit = [0xc1122fu32, 0xe0383f, 0x8a1230, 0xd9502f, 0xa3123f, 0x7a1a24][n / 6 % 6]
     v.rect("g", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ink(lit), to: ink(deep), vertical: true }) }) })
     v.col("c", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v =>
-        v.text("l", first_letter(name), v.style(ui.Style { color: .Some(white(0.92)), font: ui.Font.aligned(size * 0.5, TITLES, .Center) }))
+        let letter = first_letter(name)
+        let st = ui.Style { color: .Some(white(0.92)), font: ui.Font.aligned(size * 0.5, TITLES, .Center) }
+        v.text("l", letter, v.style(suited(letter, st)))
     }
 }
 
@@ -176,6 +193,14 @@ fn float(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, body: (m
 
 fn rolls(mut v: ui.View<Msg>, send: f32 -> Msg) {
     v.on_input { move e => if e.kind is .Wheel { dy, .. } { .Send(send(dy)) } else { .Pass } }
+}
+
+fn song_rolls(mut v: ui.View<Msg>, aim: Aim, send: f32 -> Msg) {
+    v.on_input { move e => if e.kind is .Wheel { dy, .. } { .Send(send(dy)) } else { menu_press(e, aim) } }
+}
+
+fn menu_press(e: ui.InputEvent, aim: Aim) -> ui.Reply<Msg> {
+    if e.kind is .Down { button: .Right, .. } { .Send(.Menu { aim, x: e.rect.x + e.x, y: e.rect.y + e.y }) } else { .Pass }
 }
 
 fn field_style(size: f32, h: f32, face: u8) -> ui.Style {

@@ -3,15 +3,19 @@ namespace core
 @derive(Eq, std.Json)
 pub struct Queue {
     pub items: Vec<u32> = []
-    pub up_next: Vec<u32> = []
     pub order: Vec<u64> = []
     pub cursor: u64 = 0
     pub active: bool = false
     pub shuffle: bool = false
     pub repeat: RepeatMode = .Off
     pub seed: u64 = 0x9e3779b97f4a7c15
+    pub pinned: u64 = 0
+    pub added: u64 = 0
     pub radio: u64 = 0
 }
+
+@derive(Copy, Eq)
+priv enum Part { Next, List, Added, Radio }
 
 @overflow(wrap)
 priv fn next_rand(seed: u64) -> u64 {
@@ -43,6 +47,8 @@ pub fn Queue.current(q: Queue) -> Option<u32> {
 
 pub fn Queue.start(mut q: Queue, move list: Vec<u32>, at: u64) {
     q.radio = 0
+    q.added = 0
+    q.pinned = 0
     if list.is_empty() {
         q.items = []
         q.order = []
@@ -58,18 +64,134 @@ pub fn Queue.start(mut q: Queue, move list: Vec<u32>, at: u64) {
     q.active = true
 }
 
-pub fn Queue.enqueue(mut q: Queue, track_id: u32) {
-    q.up_next.push(track_id)
+fn Queue.first_line(q: Queue) -> u64 { if q.active { q.cursor + 1 } else { 0 } }
+
+priv fn Queue.before_tail(q: Queue, tail: u64) -> u64 {
+    let len = q.order.len()
+    std.num.min(std.num.max(len - std.num.min(tail, len), q.first_line()), len)
+}
+
+priv fn Queue.radio_start(q: Queue) -> u64 { q.before_tail(q.radio) }
+
+priv fn Queue.list_end(q: Queue) -> u64 { q.before_tail(q.radio + q.added) }
+
+priv fn Queue.pass_tail(mut q: Queue) {
+    let (list, radio) = (q.list_end(), q.radio_start())
+    q.added = radio - list
+    q.radio = q.order.len() - radio
+}
+
+priv fn Queue.slip_in(mut q: Queue, id: u32, at: u64, item: u64) {
+    q.pass_tail()
+    for i in 0..q.order.len() { if q.order[i] >= item { q.order[i] += 1 } }
+    q.items.insert(item, id) ?? {}
+    q.order.insert(at, item) ?? {}
+}
+
+priv fn Queue.behind(q: Queue, at: u64, tail: u64) -> u64 {
+    if q.shuffle { q.items.len() - std.num.min(tail, q.items.len()) } else { at }
+}
+
+pub fn Queue.play_next(mut q: Queue, id: u32) {
+    let at = q.first_line()
+    let item = if q.current() is .None { at } else { q.order[q.cursor] + 1 }
+    q.slip_in(id, at, item)
+    q.count_in(.Next)
+}
+
+pub fn Queue.enqueue(mut q: Queue, id: u32) {
+    q.pass_tail()
+    let at = q.radio_start()
+    q.slip_in(id, at, q.behind(at, q.radio))
+    q.count_in(.Added)
+}
+
+pub fn Queue.find_line(q: Queue, line: u64, id: u32) -> Option<u64> {
+    let up = q.upcoming(line + 1)
+    for back in 0..up.len() {
+        let at = up.len() - 1 - back
+        if up[at] == id { return .Some(at) }
+    }
+    .None
+}
+
+pub fn Queue.lines(q: Queue) -> u64 { q.order.len() - std.num.min(q.first_line(), q.order.len()) }
+
+priv fn Queue.part_at(q: Queue, at: u64) -> Part {
+    if at < q.pinned { return .Next }
+    let back = q.order.len() - at
+    if back <= q.radio { .Radio } else if back <= q.radio + q.added { .Added } else { .List }
+}
+
+priv fn Queue.count_in(mut q: Queue, part: Part) {
+    match part {
+        .Next => q.pinned = std.num.max(q.pinned, q.first_line()) + 1
+        .Added => q.added += 1
+        .Radio => q.radio += 1
+        .List => {}
+    }
+}
+
+priv fn Queue.count_out(mut q: Queue, part: Part) {
+    match part {
+        .Next => q.pinned -= 1
+        .Added => q.added -= 1
+        .Radio => q.radio -= 1
+        .List => {}
+    }
+}
+
+pub fn Queue.move_line(mut q: Queue, from: u64, to: u64) {
+    if from >= q.lines() || to >= q.lines() { return }
+    q.pass_tail()
+    let first = q.first_line()
+    let part = if to == 0 { Part.Next } else { q.part_at(first + to) }
+    q.count_out(q.part_at(first + from))
+    let entry = q.order.try_remove(first + from) ?? return
+    q.order.insert(first + to, entry) ?? {}
+    q.count_in(part)
+    q.settle_items()
+}
+
+priv fn Queue.settle_items(mut q: Queue) {
+    if q.shuffle { return }
+    q.items = [q.items[i] for i in q.order]
+    q.order = make_order(q.items.len(), false, 0, mut q.seed)
+}
+
+pub fn Queue.drop_line(mut q: Queue, line: u64) {
+    let at = q.first_line() + line
+    if at >= q.order.len() { return }
+    q.pass_tail()
+    q.count_out(q.part_at(at))
+    let item = q.order.try_remove(at) ?? return
+    let _ = q.items.try_remove(item)
+    for i in 0..q.order.len() { if q.order[i] > item { q.order[i] -= 1 } }
 }
 
 pub fn Queue.toggle_shuffle(mut q: Queue) {
     q.shuffle = !q.shuffle
     q.radio = 0
+    q.added = 0
     if !q.active || q.items.is_empty() { return }
-    let cur_item = q.order[q.cursor]
+    let playing = q.order[q.cursor]
+    let next = q.order.slice(q.first_line(), std.num.max(q.pinned, q.first_line()))
     q.seed = next_rand(q.seed)
-    q.order = make_order(q.items.len(), q.shuffle, cur_item, mut q.seed)
-    q.cursor = if q.shuffle { 0 } else { cur_item }
+    let order = make_order(q.items.len(), q.shuffle, playing, mut q.seed)
+    q.lay_out(order, playing, next)
+    q.settle_items()
+}
+
+priv fn Queue.lay_out(mut q: Queue, order: Vec<u64>, playing: u64, next: Vec<u64>) {
+    q.order = []
+    for item in order {
+        if next.contains(item) { continue }
+        q.order.push(item)
+        if item != playing { continue }
+        q.cursor = q.order.len() - 1
+        for put in next { q.order.push(put) }
+        q.pinned = q.order.len()
+    }
 }
 
 pub fn Queue.cycle_repeat(mut q: Queue) {
@@ -80,42 +202,19 @@ pub fn Queue.cycle_repeat(mut q: Queue) {
     }
 }
 
-priv fn place_next(mut q: Queue, item: u64) {
-    if q.order.is_empty() {
-        q.order.push(item)
-        q.cursor = 0
-        return
-    }
-    let order: Vec<u64> = []
-    for i in 0..q.order.len() {
-        order.push(q.order[i])
-        if i == q.cursor { order.push(item) }
-    }
-    q.order = move order
-    q.cursor += 1
-}
-
-priv fn take_up_next(mut q: Queue) -> Option<u32> {
-    if q.up_next.is_empty() { return .None }
-    let first = q.up_next[0]
-    let rest: Vec<u32> = []
-    for i in 1..q.up_next.len() { rest.push(q.up_next[i]) }
-    q.up_next = move rest
-    q.items.push(first)
-    let new_idx = q.items.len() - 1
-    place_next(mut q, new_idx)
-    q.active = true
-    .Some(first)
-}
-
 priv fn advance_list(mut q: Queue) -> Option<u32> {
-    if !q.active || q.order.is_empty() { return .None }
+    if q.order.is_empty() { return .None }
+    if !q.active {
+        q.active = true
+        return q.current()
+    }
     if q.cursor + 1 < q.order.len() {
         q.cursor += 1
         return q.current()
     }
     if q.repeat == .All {
         q.cursor = 0
+        q.pinned = 0
         return q.current()
     }
     .None
@@ -123,7 +222,6 @@ priv fn advance_list(mut q: Queue) -> Option<u32> {
 
 pub fn Queue.advance(mut q: Queue, manual: bool) -> Option<u32> {
     if !manual && q.repeat == .One { return q.current() }
-    if take_up_next(mut q) is .Some(t) { return .Some(t) }
     advance_list(mut q)
 }
 
@@ -143,6 +241,7 @@ pub fn Queue.skip_ahead(mut q: Queue, count: u64) -> Option<u32> {
 
 pub fn Queue.retreat(mut q: Queue) -> Option<u32> {
     if !q.active || q.order.is_empty() { return .None }
+    if q.pinned <= q.first_line() { q.pinned = 0 }
     if q.cursor > 0 {
         q.cursor -= 1
     } else if q.repeat == .All {
@@ -155,22 +254,10 @@ pub fn Queue.has_next(q: Queue) -> bool {
     !q.upcoming(1).is_empty() || (q.active && !q.order.is_empty() && q.repeat == .All)
 }
 
-priv fn push_capped(mut out: Vec<u32>, src: Vec<u32>, limit: u64) {
-    for id in src {
-        if out.len() >= limit { return }
-        out.push(id)
-    }
-}
-
 pub fn Queue.upcoming(q: Queue, limit: u64) -> Vec<u32> {
-    let out: Vec<u32> = []
-    push_capped(mut out, q.up_next, limit)
-    if !q.active || q.cursor + 1 >= q.order.len() { return out }
-    for i in (q.cursor + 1)..q.order.len() {
-        if out.len() >= limit { break }
-        out.push(q.items[q.order[i]])
-    }
-    out
+    let first = std.num.min(q.first_line(), q.order.len())
+    let end = std.num.min(first + limit, q.order.len())
+    [q.items[q.order[i]] for i in first..end]
 }
 
 pub fn Queue.append_radio(mut q: Queue, ids: Vec<u32>) {
@@ -184,31 +271,22 @@ pub fn Queue.append_radio(mut q: Queue, ids: Vec<u32>) {
     }
 }
 
-priv fn Queue.claim(mut q: Queue, id: u32, mut radio: Vec<u64>) -> Option<u64> {
-    for i in 0..radio.len() {
-        let pos = radio[i]
-        if q.items[pos] != id { continue }
-        radio = [p for p in radio if p != pos]
-        return .Some(pos)
+priv fn Queue.claims(mut q: Queue, id: u32) -> bool {
+    let first = q.radio_start()
+    for at in first..q.order.len() {
+        if q.items[q.order[at]] != id { continue }
+        q.drop_line(at - q.first_line())
+        return true
     }
-    if q.items.contains(id) { return .None }
-    q.items.push(id)
-    .Some(q.items.len() - 1)
-}
-
-priv fn Queue.radio_start(q: Queue) -> u64 {
-    std.num.max(q.order.len() - std.num.min(q.radio, q.order.len()), q.cursor + 1)
+    !q.items.contains(id)
 }
 
 pub fn Queue.extend(mut q: Queue, ids: Vec<u32>) {
     if !q.active { return }
-    let at = q.radio_start()
-    let order = q.order.slice(0, at)
-    let radio = q.order.slice(at, q.order.len())
     for id in ids {
-        if q.claim(id, mut radio) is .Some(pos) { order.push(pos) }
+        if !q.claims(id) { continue }
+        q.pass_tail()
+        let at = q.list_end()
+        q.slip_in(id, at, q.behind(at, q.radio + q.added))
     }
-    q.radio = radio.len()
-    for pos in radio { order.push(pos) }
-    q.order = move order
 }

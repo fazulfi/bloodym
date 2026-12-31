@@ -10,6 +10,7 @@ pub struct Hit {
 
 @derive(Eq)
 pub struct Palette {
+    pub about: str = ""
     pub text: str = ""
     pub at: u64 = 0
     pub found: Vec<Hit> = []
@@ -44,6 +45,7 @@ priv fn base_commands(s: State) -> Vec<Hit> {
         Hit { label: shuf_lbl, keys: "s", msg: .ToggleShuffle },
         Hit { label: "Cycle repeat", keys: "r", msg: .CycleRepeat },
         Hit { label: "Like current track", keys: "f", msg: .ToggleLikeNow },
+        Hit { label: "Options for current track", msg: .MenuNow },
         Hit { label: "Now playing", keys: "P", msg: .ToggleDrawer(.Now) },
         Hit { label: "Queue drawer", keys: "Q", msg: .ToggleDrawer(.Queue) },
         Hit { label: "Lyrics drawer", keys: "L", msg: .ToggleDrawer(.Lyrics) },

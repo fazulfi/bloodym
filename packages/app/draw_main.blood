@@ -1,6 +1,6 @@
 namespace bloodym
 
-priv fn search_display(s: core.State) -> (str, tui.Color) {
+priv fn search_display(s: core.State) -> (str, ui.tokens.PackedColor) {
     if s.query.is_empty() && !s.search_editing {
         return ("Press / to search YouTube Music...", c_faint())
     }
@@ -54,7 +54,7 @@ fn row_window(total: u64, selected: u64, cap: u64) -> (u64, u64) {
     (clamped, std.num.min(clamped + cap, total))
 }
 
-priv fn row_colors(is_sel: bool, is_play: bool) -> (tui.Color, tui.Color, tui.Color) {
+priv fn row_colors(is_sel: bool, is_play: bool) -> (ui.tokens.PackedColor, ui.tokens.PackedColor, ui.tokens.PackedColor) {
     let bg = if is_sel { c_selected() } else { c_back() }
     let title_fg = if is_play { c_bright() } else { c_text() }
     let num_fg = if is_play || is_sel { c_blood() } else { c_faint() }

@@ -39,6 +39,7 @@ priv fn draw_side_hints(mut v: tui.View<core.Msg>, compact: bool) {
     v.col(tui.Box { width: .Fill, padding: tui.Insets { left: 1, right: 1, bottom: 1 } }) { mut v =>
         v.text("^K palette  / search", tui.TextOptions { foreground: c_faint() })
         v.text("j/k move    ⏎ open", tui.TextOptions { foreground: c_faint() })
+        v.text("o more  Tab queue", tui.TextOptions { foreground: c_faint() })
         v.text("Esc back", tui.TextOptions { foreground: c_faint() })
         v.text("Space pause q quit", tui.TextOptions { foreground: c_faint() })
     }

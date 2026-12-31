@@ -10,6 +10,17 @@ pub enum Msg {
     PlayTrack(u32),
     PlayIndexInPage(u64),
     QueueSelected,
+    NextSelected,
+    Enqueue(u32),
+    PlayNext(u32),
+    MoveLine { song: u32, from: u64, to: u64 },
+    DropLine { song: u32, at: u64 },
+    FocusLines,
+    StepLine(i64),
+    PlayLine,
+    OpenMenu { song: u32, line: Option<u64> },
+    MenuSelected,
+    MenuNow,
     TogglePlay,
     Next,
     Prev,
@@ -75,6 +86,7 @@ priv fn start_track(mut s: State, idx: u32, at_ms: u64) {
 
 priv fn show_track(mut s: State, idx: u32, at_ms: u64) -> Option<str> {
     let .Some(t) = s.lib.tracks.get_view(idx.to_u64()) else { return .None }
+    forget_line(mut s)
     s.play.track = .Some(idx)
     s.play.pos_ms = at_ms
     s.play.dur_ms = t.duration_ms
@@ -140,6 +152,7 @@ pub fn Drawer.wants_words(d: Drawer) -> bool { d == .Lyrics || d == .Now }
 
 priv fn toggle_drawer(mut s: State, d: Drawer) {
     s.drawer = if s.drawer == d { .Hidden } else { d }
+    s.line = .None
     request_lyrics(mut s, s.now_id())
 }
 
@@ -160,6 +173,8 @@ priv fn move_selection(mut s: State, delta: i64) {
 priv fn close_overlay(mut s: State) {
     if s.palette is .Some(_) {
         s.palette = .None
+    } else if s.line is .Some(_) {
+        s.line = .None
     } else if s.search_editing {
         s.search_editing = false
     } else {
@@ -201,9 +216,17 @@ priv fn toggle_play(mut s: State) {
     } else if s.play.status == .Paused {
         s.play.status = .Playing
         s.orders.push(.SetPaused(false))
-    } else if s.play.status != .Loading && s.queue.current() is .Some(idx) {
-        start_track(mut s, idx, resume_at(s, idx))
+    } else if s.play.status != .Loading {
+        start_again(mut s)
     }
+}
+
+priv fn start_again(mut s: State) {
+    let .Some(idx) = s.queue.current() else {
+        if s.queue.lines() > 0 { step_queue(mut s, true, true) }
+        return
+    }
+    start_track(mut s, idx, resume_at(s, idx))
 }
 
 priv fn resume_at(s: State, idx: u32) -> u64 {
@@ -283,7 +306,6 @@ priv fn play_single(mut s: State, idx: u32) {
 
 priv fn on_queue_ctl(mut s: State, move msg: Msg) {
     match move msg {
-        .QueueSelected => queue_selected(mut s)
         .ToggleShuffle => s.queue.toggle_shuffle()
         .CycleRepeat => s.queue.cycle_repeat()
         _ => {}
@@ -294,12 +316,6 @@ priv fn on_queue_ctl(mut s: State, move msg: Msg) {
 priv fn play_at_page_index(mut s: State, idx: u64) {
     play_list_at(mut s, s.visible_tracks(), idx)
     s.lib.mix.queued = s.page == .Mix && !s.lib.mix.tracks.is_empty()
-}
-
-priv fn queue_selected(mut s: State) {
-    let .Some(.Song(id)) = s.selected_item() else { return }
-    s.queue.enqueue(id)
-    s.toast = "Added to queue"
 }
 
 priv fn on_likes_and_search(mut s: State, move msg: Msg) {
@@ -571,7 +587,7 @@ priv fn is_transport_msg(msg: Msg) -> bool {
 }
 
 priv fn is_play_select_msg(msg: Msg) -> bool {
-    msg is .ActivateSelected | .PlayIndexInPage(_) | .PlayTrack(_) | .QueueSelected | .ToggleShuffle | .CycleRepeat
+    msg is .ActivateSelected | .PlayIndexInPage(_) | .PlayTrack(_) | .ToggleShuffle | .CycleRepeat
 }
 
 priv fn is_likes_search_msg(msg: Msg) -> bool {
@@ -601,6 +617,7 @@ pub fn on(mut s: State, move msg: Msg) {
 priv fn route(mut s: State, move msg: Msg) {
     if is_home_msg(msg) { return on_home(mut s, move msg) }
     if is_channel_msg(msg) { return on_channel(mut s, move msg) }
+    if is_line_msg(msg) { return on_line(mut s, move msg) }
     if is_worker_net(msg) || is_worker_media(msg) {
         on_worker(mut s, move msg)
     } else {

@@ -35,7 +35,13 @@ pub enum Msg {
     Escape,
     Stage,
     StageList(bool),
-    Enqueue(u32),
+    Menu { aim: Aim, x: f32, y: f32 },
+    MenuKey,
+    LineMenu(u64),
+    Carry(Carry),
+    PutDown,
+    LetLine,
+    ShiftLine(Carry),
     Move(i64),
     Enter,
     ToastGone(u64),
@@ -90,6 +96,8 @@ pub struct State {
     pub slid: Map<str, f32> = Map.new()
     pub slips: u64 = 0
     pub deck: Deck = Deck {}
+    pub menu_at: Option<(f32, f32)> = .None
+    pub carry: Option<Carry> = .None
 }
 
 pub struct Thing {

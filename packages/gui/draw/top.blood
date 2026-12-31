@@ -18,7 +18,7 @@ priv fn draw_ask(mut v: ui.View<Msg>, look: Covers, s: State) {
     v.stack("ask", ui.Box { w: px(s.ask_w()), h: px(38.0) }) { v =>
         v.row("field", ui.Box { h: .Fill, gap: 4.0, align: .Center, pad: pad(14.0, 0.0, 6.0, 0.0), style: v.style(st) }) { v =>
             if s.core.searching { spinner(mut v, "i", 20.0, BLOOD) } else { sign(mut v, look, "i", "search", 20.0, 18.0, DIM) }
-            v.field("q", "Search", s.ask, ui.FieldSpec { h: px(34.0), style: v.style(field_style(15.5, 34.0, MEDIUM)) }) { move t => .Ask(t) }
+            v.field("q", "Search", s.ask, ui.FieldSpec { h: px(34.0), style: v.style(suited(s.ask, field_style(15.5, 34.0, MEDIUM))) }) { move t => .Ask(t) }
             v.on_key(.Enter, ui.Mods {}, .AskNow)
             v.on_key(.Escape, ui.Mods {}, .Escape)
             draw_ask_tail(mut v, look, s)

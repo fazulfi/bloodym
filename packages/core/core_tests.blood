@@ -30,11 +30,11 @@ test "a song seen again fills in only what was missing" {
     assert(lib.tracks[idx].artist == "B" && lib.rev == rev + 1)
 }
 
-test "queue advances, repeats, shuffles, and prioritizes up_next" {
+test "queue advances, repeats, shuffles, and plays a song put next first" {
     let q = Queue {}
     q.start([0u32, 1u32, 2u32], 0)
     assert q.current() == .Some(0u32)
-    q.enqueue(2u32)
+    q.play_next(2u32)
     assert q.advance(true) == .Some(2u32)
     q.cycle_repeat()
     assert q.repeat == .All
@@ -296,18 +296,6 @@ test "a place chosen while the song is loading is kept" {
     s.orders = []
     resolve(mut s, "vid1")
     assert s.orders.len() == 2 && s.orders[1] == Order.SeekMs(120_000)
-}
-
-test "a queued song plays next and the list goes on from where it was" {
-    let q = Queue {}
-    q.start([10u32, 11u32, 12u32], 0)
-    q.enqueue(50)
-    q.enqueue(51)
-    assert q.advance(false) == .Some(50u32)
-    assert q.advance(false) == .Some(51u32)
-    assert q.advance(false) == .Some(11u32)
-    assert q.advance(false) == .Some(12u32)
-    assert q.advance(false) is .None
 }
 
 priv fn state_with_local_like() -> State {

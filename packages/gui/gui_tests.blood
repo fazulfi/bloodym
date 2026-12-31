@@ -1188,3 +1188,143 @@ test "a lookup that fails late says nothing over a newer search or a loading hom
         assert(!late.is_empty() && s.core.toast == "Search failed" && s.core.home_loading)
     }
 }
+
+priv fn Bench.ask_menu(mut b: Bench, x: f32, y: f32) {
+    let meta = ui.engine.InputMeta { button: ui.Button.Right, time_ns: 1u64 }
+    let (drv, pump0) = ui.engine.InputDriver.begin_input_with_meta(mut b.scene, .Down { x, y }, 1u64, meta)
+    let pump = pump0
+    loop {
+        match move pump {
+            .Done => break
+            .Draw => {
+                draw(mut b.scene.draft, b.look, b.state)
+                pump = drv.after_draw(mut b.scene)
+            }
+            .On { msg } => {
+                on(mut b.state, move msg, mut ui.Cmds.new<Msg>())
+                pump = .Draw
+            }
+        }
+    }
+    b.redraw()
+}
+
+priv fn Bench.title_under(mut b: Bench, id: ui.Id) -> str {
+    let (x, y) = b.middle(id)
+    b.ask_menu(x, y)
+    let about = if b.state.core.palette is .Some(p) { p.about.clone() } else { "" }
+    b.state.core.palette = .None
+    b.redraw()
+    about
+}
+
+priv fn panel_line(i: u64) -> ui.Id { ui.key("window").child("all").child("up").child("right").child("rows").index(i) }
+
+priv fn deed(i: u64) -> ui.Id { ui.key("window").child("menu").child("panel").child("deeds").index(i) }
+
+priv fn title_of(s: State, idx: u32) -> str { if s.track(idx) is .Some(t) { t.title.clone() } else { "" } }
+
+test "the song under the pointer is found on every page that shows songs" {
+    provide { std.sys.Host } {
+        let b = Bench.open()
+        defer b.close()
+        b.state.off = 300.0
+        b.redraw()
+        let songs = b.state.core.lib.shelves[1].songs()
+        for at in 0u64..3 { assert(b.title_under(rack_at(1).child("window").child("cells").index(0).index(at)) == title_of(b.state, songs[at])) }
+        assert(b.title_under(rack_at(1).child("title")).is_empty())
+        b.click(120.0, b.state.side_top() + SIDE_ROW * 0.5)
+        b.state.off = 90.0
+        b.state.core.drawer = .Queue
+        b.redraw()
+        let rows = b.state.rows()
+        let list = ui.key("window").child("all").child("up").child("main").child("sheet").child("page")
+        for i in 0u64..4 { assert(b.title_under(list.child("song").index(i)) == title_of(b.state, rows[i])) }
+        let up = b.state.core.queue.upcoming(9)
+        for i in 0..up.len() {
+            assert(b.title_under(panel_line(i)) == title_of(b.state, up[i]))
+        }
+        b.state.off = 40.0
+        b.redraw()
+        let (x, y) = b.middle(list.child("song").index(1))
+        b.send(.Wheel { x, y, dy: -20.0 })
+        assert(b.state.off == 20.0)
+    }
+}
+
+test "the menu stays inside the window, is walked by keys and does what was picked" {
+    provide { std.sys.Host } {
+        let b = Bench.open()
+        defer b.close()
+        b.click(120.0, b.state.side_top() + SIDE_ROW * 0.5)
+        let rows = b.state.rows()
+        let (take, status) = (b.state.core.play.take, b.state.core.play.status)
+        for (x, y) in [(300.0f32, 430.0f32), (1270.0, 700.0)] {
+            b.state.core.palette = .None
+            b.redraw()
+            b.ask_menu(x, y)
+            let .Some(r) = b.scene.rect_of(ui.key("window").child("menu").child("panel")) else { return assert(false) }
+            assert(r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= b.state.w && r.y + r.h <= b.state.h)
+        }
+        b.send(.Key { key: .Down })
+        b.send(.Key { key: .Enter })
+        assert(b.state.core.palette is .None && b.state.core.toast == "Added to queue")
+        b.ask_menu(300.0, 430.0)
+        b.press(deed(0))
+        assert(b.state.core.queue.peek() == .Some(rows[0]) && b.state.core.toast == "Plays next")
+        b.ask_menu(300.0, 430.0)
+        b.click(900.0, 200.0)
+        assert(b.state.core.palette is .None && !b.state.picked && b.state.page_key() == "playlist:0")
+        assert(b.state.core.play.take == take && b.state.core.play.status == status)
+        b.ask_menu(300.0, 300.0)
+        assert(b.state.core.palette is .None)
+    }
+}
+
+test "the menu opens by keys for the picked row, and for the song that plays when none is" {
+    provide { std.sys.Host } {
+        let b = Bench.open()
+        defer b.close()
+        let menu = ui.Input.Key { key: .F { n: 10 }, mods: ui.Mods { shift: true } }
+        b.send(menu)
+        assert(b.state.core.palette is .Some(p) && p.about == title_of(b.state, b.state.core.queue.current() ?? 99))
+        b.send(.Key { key: .Escape })
+        assert(b.state.core.palette is .None)
+        b.click(120.0, b.state.side_top() + SIDE_ROW * 0.5)
+        b.send(.Key { key: .Down })
+        b.send(.Key { key: .Down })
+        let small: u8 = 'o'
+        b.send(.Key { key: .Char { ch: small.to_u32() } })
+        assert(b.state.core.palette is .Some(p) && p.about == title_of(b.state, b.state.rows()[1]))
+        b.send(.Key { key: .Escape })
+        let big: u8 = 'A'
+        b.send(.Key { key: .Char { ch: big.to_u32() }, mods: ui.Mods { shift: true } })
+        assert(b.state.core.queue.peek() == .Some(b.state.rows()[1]) && b.state.core.selected == 1)
+    }
+}
+
+test "a line of the queue is dragged to a new place, moved by keys and removed" {
+    provide { std.sys.Host } {
+        let b = Bench.open()
+        defer b.close()
+        b.state.core.drawer = .Queue
+        b.redraw()
+        let was = b.state.core.queue.upcoming(9)
+        let (x, y) = b.middle(panel_line(0))
+        b.send(.Move { x, y })
+        let (gx, gy) = b.middle(panel_line(0).child("grip"))
+        b.send(.Down { x: gx, y: gy })
+        b.send(.Move { x: gx, y: gy + QUEUE_ROW * 2.0 })
+        assert(b.state.lines_shown()[2] == was[0] && b.state.core.queue.upcoming(9) == was)
+        b.send(.Up { x: gx, y: gy + QUEUE_ROW * 2.0 })
+        assert(b.state.carry is .None && b.state.core.queue.upcoming(3) == [was[1], was[2], was[0]])
+        b.send(.Focus { id: panel_line(2) })
+        b.send(.Key { key: .Up, mods: ui.Mods { opt: true } })
+        b.send(.Key { key: .Up, mods: ui.Mods { opt: true } })
+        assert(b.state.core.queue.upcoming(9) == was)
+        b.send(.Key { key: .Delete })
+        assert(b.state.core.queue.upcoming(1) == [was[1]] && b.state.core.play.track == b.state.core.queue.current())
+        b.click(x - 60.0, y)
+        assert(b.state.core.play.track == .Some(was[1]))
+    }
+}

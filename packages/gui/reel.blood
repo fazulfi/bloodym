@@ -64,7 +64,7 @@ pub fn Reel.back_from(r: Reel, off: f32) -> f32 { std.f32.max(std.f32.ceil(off -
 
 pub fn Reel.on_from(r: Reel, off: f32) -> f32 { std.f32.min(std.f32.floor(off + 0.01) + r.across.to_f32(), r.most()) }
 
-pub fn State.slid_to(s: State, key: str) -> f32 { if s.slid.get_view(key) is .Some(x) { x.to_owned() } else { 0.0 } }
+pub fn State.slid_to(s: State, key: str) -> f32 { if s.slid.get_view(key) is .Some(x) { x } else { 0.0 } }
 
 pub fn State.slide_of(s: State, key: str, r: Reel) -> f32 {
     let gap = if s.flow.reel == key { s.flow.gap } else { 0.0 }

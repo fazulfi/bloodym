@@ -2,7 +2,7 @@
 
 Bloodym is six Blood packages. Both interfaces share the same core, so they behave alike and read the same `~/.config/bloodym`.
 
-- `packages/core` — UI-agnostic state machine, flat `u32`-indexed library, queue/shuffle/repeat, a fuzzy command palette (`Ctrl+K`), and XDG JSON persistence shared by both UIs.
+- `packages/core` — UI-agnostic state machine, flat `u32`-indexed library, queue/shuffle/repeat, a fuzzy command palette (`Ctrl+K`) that also carries the options of a song, and XDG JSON persistence shared by both UIs.
 - `packages/innertube` — Zero-DOM streaming JSON (`std.json.Cursor`) YouTube Music InnerTube client (`WEB_REMIX` for home/search/next/lyrics, `VISIONOS` with a guest visitor id for direct Opus/AAC streams, and `WEB_REMIX` as the signed-in account for the 256 kbps streams of Premium). When YouTube refuses a guest's song over IPv4, the app asks once more over IPv6 (`six.blood`), because it judges the two addresses separately. Each stream must serve its last byte before it plays; otherwise `yt-dlp` resolves it when installed.
 - `packages/audio` — In-process C FFI audio engine over FFmpeg (`libavformat`/`libavcodec`/`libswresample`) with native audio sinks for **Linux** (PipeWire/PulseAudio via `libpulse-simple`) and **macOS** (Apple Silicon native `AudioToolbox` `AudioQueue`), plus a headless null sink for tests.
 - `packages/lanes` — The background workers of both interfaces, one lane each for the home page and radio, search and playlists, the artists, albums and playlists of a desktop search, lyrics, the song to play, the songs ahead, and sound, so a slow request does not hold up the others. Each app provides `Front`: how to wake its screen and whether anyone can see it.
@@ -29,4 +29,4 @@ YouTube sometimes asks a whole network to prove that it is not a bot. The app th
 
 ## Fonts
 
-Fonts are read from `assets/fonts` next to the working directory or the binary's parent. `BLOODYM_FONTS` overrides that.
+Fonts are read from `assets/fonts` next to the working directory or the binary's parent. `BLOODYM_FONTS` overrides that. Japanese, Korean and Chinese on Linux are the exception: they use the installed Noto Sans CJK, which the `.deb` recommends, because its regular and bold files are about 40 MB.

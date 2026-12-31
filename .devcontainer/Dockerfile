@@ -23,6 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libfreetype-dev \
     libharfbuzz-dev \
     libfontconfig-dev \
+    fonts-noto-cjk \
     libdbus-1-dev \
     libgnutls28-dev \
     mesa-vulkan-drivers \
@@ -56,5 +57,5 @@ USER ubuntu
 ENV HOME=/home/ubuntu
 ENV PATH="/home/ubuntu/.blood/bin:${PATH}"
 
-RUN curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh | sh -s -- --version 0.0.25 \
+RUN curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh | sh -s -- --version 0.0.28 \
     && blood --version

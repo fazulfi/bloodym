@@ -31,18 +31,53 @@ fn draw_badge(mut v: ui.View<Msg>, look: Covers, s: State) {
     }
 }
 
+priv fn carry_msg(e: ui.DragEvent, line: Aim, lines: u64) -> Msg {
+    let from = line.line ?? 0
+    let last = std.num.max(lines, 1) - 1
+    let to = std.f32.clamp(from.to_f32() + std.f32.round(e.dy / QUEUE_ROW), 0.0, last.to_f32()).to_u64()
+    match e.kind {
+        .End => .PutDown
+        .Cancel => .LetLine
+        _ => .Carry(Carry { song: line.song, from, to })
+    }
+}
+
+priv fn draw_line_end(mut v: ui.View<Msg>, look: Covers, s: State, t: core.Track, i: u64, over: bool) {
+    let held = s.carry is .Some(c) && c.from == i
+    if !over && !held { return v.text_box("l", core.format_clock(t.duration_ms), px(44.0), px(19.0), v.style(digits(13.0, FAINT, .Right))) }
+    let .Some(line) = s.aim_of_line(i) else { return }
+    v.stack("grip", ui.Box { w: px(44.0), h: px(44.0) }) { v =>
+        unseen(mut v, "b", "Drag to reorder", bare(), .Nothing)
+        v.on_drag { e => .Some(carry_msg(e, line, s.line_count())) }
+        sign(mut v, look, "i", "grip", 44.0, 18.0, if held { TEXT } else { DIM })
+        v.decorative()
+    }
+}
+
+priv fn bind_line_keys(mut v: ui.View<Msg>, idx: u32, i: u64, lines: u64) {
+    let alt = ui.Mods { opt: true }
+    if i > 0 { v.on_key(.Up, alt, .ShiftLine(Carry { song: idx, from: i, to: i - 1 })) }
+    if i + 1 < lines { v.on_key(.Down, alt, .ShiftLine(Carry { song: idx, from: i, to: i + 1 })) }
+    v.on_key(.Delete, ui.Mods {}, .Core(.DropLine { song: idx, at: i }))
+    v.on_key(.F { n: 10 }, ui.Mods { shift: true }, .LineMenu(i))
+}
+
 priv fn draw_line(mut v: ui.View<Msg>, look: Covers, s: State, idx: u32, i: u64) {
     let .Some(t) = s.track(idx) else { return }
-    let st = ui.Style { radius: 8.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.07)) }
+    let over = v.hover_within(v.scope_id().index(i))
+    let landing = s.carry is .Some(c) && c.to == i
+    let st = ui.Style { radius: 8.0, bg: .Some(white(if landing { 0.16 } else { 0.0 })), hover_bg: .Some(white(if landing { 0.16 } else { 0.07 })) }
     v.row_ix(i, ui.Box { h: px(QUEUE_ROW), gap: 12.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: v.style(st) }) { v =>
         v.on_click(.Core(.SkipAhead(i + 1)))
+        bind_line_keys(mut v, idx, i, s.line_count())
         cover(mut v, look, "c", t.cover_url, t.album, 44.0, 4.0)
         v.col("w", ui.Box { gap: 0.0 }) { v =>
             line(mut v, "t", t.title, .Fill, type_of(15.0, REGULAR, TEXT))
             line(mut v, "b", t.artist, .Fill, type_of(14.0, REGULAR, DIM))
         }
-        v.text_box("l", core.format_clock(t.duration_ms), px(44.0), px(19.0), v.style(digits(13.0, FAINT, .Right)))
+        draw_line_end(mut v, look, s, t, i, over)
     }
+    song_rolls(mut v, Aim { song: idx, line: .Some(i) }) { dy => .RightScroll(dy) }
 }
 
 priv fn draw_queue_now(mut v: ui.View<Msg>, look: Covers, s: State) {
@@ -55,10 +90,11 @@ priv fn draw_queue_now(mut v: ui.View<Msg>, look: Covers, s: State) {
         }
         if s.sounding() { sign(mut v, look, "on", "wave", 24.0, 20.0, BLOOD) }
     }
+    if s.now_aim() is .Some(aim) { song_rolls(mut v, aim) { dy => .RightScroll(dy) } }
 }
 
 fn draw_queue(mut v: ui.View<Msg>, look: Covers, s: State) {
-    let next = s.core.queue.upcoming(500)
+    let next = s.lines_shown()
     draw_right_head(mut v, look, "Queue", .Queue)
     draw_queue_now(mut v, look, s)
     v.row("next", ui.Box { h: px(QUEUE_TOP - 136.0), align: .End, pad: pad(20.0, 0.0, 20.0, 12.0) }) { v =>
@@ -93,16 +129,22 @@ fn draw_lyrics(mut v: ui.View<Msg>, look: Covers, s: State) {
 fn draw_verses(mut v: ui.View<Msg>, s: State) {
     v.scroll(s.core.lyrics.video_id, ui.Box { h: .Fill, gap: 0.0, pad: pad(22.0, 8.0, 18.0, 110.0) }) { v =>
         let rows = s.core.lyrics.text.split("\n")
-        for i in 0..rows.len() { draw_verse(mut v, i, rows[i].trim()) }
+        for i in 0..rows.len() { draw_verse(mut v, i, rows[i].trim(), s.words_w()) }
         v.spacer("g", .Fill, px(20.0))
         line(mut v, "src", "Words from YouTube Music", .Fill, type_of(13.0, REGULAR, FAINT))
     }
 }
 
-priv fn draw_verse(mut v: ui.View<Msg>, i: u64, words: str) {
+priv fn draw_verse(mut v: ui.View<Msg>, i: u64, words: str, w: f32) {
     if words.is_empty() {
         v.row_ix(i, fill_v(22.0)) { _v => {} }
         return
     }
-    v.col_ix(i, ui.Box { h: .Hug, pad: ui.Insets.xy(0.0, 7.0) }) { v => v.text("t", words, v.style(type_of(24.0, BOLD, 0xf0e8e9))) }
+    let plain = type_of(24.0, BOLD, 0xf0e8e9)
+    let st = suited(words, plain)
+    v.col_ix(i, ui.Box { h: .Hug, gap: 0.0, pad: ui.Insets.xy(0.0, 7.0) }) { v =>
+        if st.font.face == plain.font.face && eastern_faces(words) is .None { return v.text("t", words, v.style(plain)) }
+        let rows = break_words(mut v, words, 24.0, w)
+        for k in 0..rows.len() { line(mut v, "$k", rows[k], .Fill, st) }
+    }
 }

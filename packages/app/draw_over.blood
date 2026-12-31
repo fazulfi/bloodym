@@ -15,24 +15,36 @@ priv fn draw_palette_row(mut v: tui.View<core.Msg>, h: core.Hit, selected: bool)
     }
 }
 
+priv fn draw_palette_head(mut v: tui.View<core.Msg>, p: core.Palette) {
+    let on_song = !p.about.is_empty()
+    v.row(tui.Box { width: .Fill, height: .Fixed { cells: 1 }, background: c_back(), padding: tui.Insets { left: 1, right: 1 } }) { mut v =>
+        v.text(if on_song { "♪ " } else { "⌘K " }, tui.TextOptions { foreground: c_blood(), background: c_back(), bold: true })
+        v.text_untrusted(if on_song { p.about } else { "${p.text}█" }, tui.TextOptions { foreground: c_text(), background: c_back(), width: .Fill })
+    }
+}
+
+priv fn palette_rows(p: core.Palette) -> (u64, u16) {
+    if p.about.is_empty() { return (11, 16) }
+    let rows = std.num.min(p.found.len(), 11u64)
+    (rows, rows.to_u16() + 6)
+}
+
 pub fn draw_palette(mut v: tui.View<core.Msg>, s: core.State) {
     let .Some(p) = s.palette else { return }
+    let (rows, h) = palette_rows(p)
     let w = std.num.min(std.num.max(v.width().to_u64() - 8, 40u64), 68u64).to_u16()
     v.overlay("palette", tui.Overlay {
         width: .Fixed { cells: w }
-        height: .Fixed { cells: 16 }
+        height: .Fixed { cells: h }
         background: c_raised()
         border: .Rounded
         border_color: c_blood()
         padding: tui.Insets.all(1)
         anchor: .Center
     }) { mut v =>
-        v.row(tui.Box { width: .Fill, height: .Fixed { cells: 1 }, background: c_back(), padding: tui.Insets { left: 1, right: 1 } }) { mut v =>
-            v.text("⌘K ", tui.TextOptions { foreground: c_blood(), background: c_back(), bold: true })
-            v.text_untrusted("${p.text}█", tui.TextOptions { foreground: c_text(), background: c_back(), width: .Fill })
-        }
+        draw_palette_head(mut v, p)
         v.spacer(.Fill, .Fixed { cells: 1 })
-        let (first, end) = row_window(p.found.len(), p.at, 11)
+        let (first, end) = row_window(p.found.len(), p.at, rows)
         for i in first..end {
             draw_palette_row(mut v, p.found[i], i == p.at)
         }

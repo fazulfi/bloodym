@@ -148,6 +148,7 @@ pub fn main() -> u8 {
         std.sys.Host,
         std.tasks.PoolTasks,
         http.DnsLookup,
+        tls.Unaudited,
         std.os.Libc,
         std.os.ExitCleanup,
         terminal.HostSys,

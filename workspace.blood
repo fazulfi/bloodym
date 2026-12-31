@@ -1,7 +1,7 @@
 Workspace {
     members: ["packages/innertube", "packages/audio", "packages/core", "packages/lanes", "packages/app", "packages/gui"]
-    toolchain: "0.0.25"
+    toolchain: "0.0.28"
     grants: [
-        Grant { via: ["http", "schedule"], caps: [.Clock] }
+        Grant { source: .Blood, via: ["http", "schedule"], caps: [.Clock] }
     ]
 }

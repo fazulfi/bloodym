@@ -9,7 +9,7 @@ pub shareable service SixLine {
     fn post(host: str, path: str, ua: str, body: str) -> Vec<u8> fails { Error };
 }
 
-pub layer SixLine.Live: SixLine needs { std.sys.Dns, std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.TlsRoots } {
+pub layer SixLine.Live: SixLine needs { std.sys.Dns, std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, tls.Tls } {
     fn post(host: str, path: str, ua: str, body: str) -> Vec<u8> fails { Error } {
         let until = std.sys.Clock.now() + SIX_BUDGET_NS
         let line = open_line(host, until)?
@@ -62,12 +62,13 @@ priv fn dial(host: str) -> std.os.Fd needs { std.sys.Dns, std.sys.Net } fails { 
     fd
 }
 
-priv fn open_line(host: str, until: u64) -> tls.io.Stream needs { std.sys.Dns, std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.TlsRoots } fails { Error } {
+priv fn open_line(host: str, until: u64) -> tls.io.Stream needs { std.sys.Dns, std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, tls.Tls } fails { Error } {
     let roots = try { tls.TrustStore.system()? } catch { _ => fail offline("no certificates") }
     let seed = try { std.sys.Random.bytes(32)? } catch { _ => fail offline("no randomness") }
     if seed.len() != 32 { fail offline("no randomness") }
     let asked = tls.ClientConfig { server_name: tls.ServerName.Dns { name: host.clone() }, roots, alpn: ["http/1.1"] }
-    let first = tls.io.Handshake.client_manual(move asked, dial(host)?, tls.array32(seed.view_of()), std.sys.Clock.wall())
+    let fd = dial(host)?
+    let first = try { tls.io.Handshake.client_manual(move asked, move fd, tls.array32(seed.view_of()), std.sys.Clock.wall())? } catch { _ => fail offline("no secure line") }
     loop (now: tls.io.Handshake = first) {
         let step = try { now.advance()? } catch { _ => fail offline("no secure line") }
         match step {
@@ -91,7 +92,7 @@ fn is_over(flow: tls.io.Flow) -> bool {
     }
 }
 
-priv fn exchange(move line: tls.io.Stream, request: str, until: u64) -> std.bytes.Bytes needs { std.sys.Net, std.sys.Clock } fails { Error } {
+priv fn exchange(move line: tls.io.Stream, request: str, until: u64) -> std.bytes.Bytes needs { std.sys.Net, std.sys.Clock, tls.Tls } fails { Error } {
     let answer = std.bytes.Bytes.new()
     let (first, sent) = line.write(std.bytes.of_str(request).view_of())
     loop (now: tls.io.Stream = first, flow: tls.io.Flow = sent) {

@@ -1,0 +1,100 @@
+namespace core
+
+fn is_line_msg(msg: Msg) -> bool {
+    is_added_msg(msg) || is_line_place_msg(msg) || is_menu_msg(msg)
+}
+
+priv fn is_added_msg(msg: Msg) -> bool {
+    msg is .QueueSelected | .NextSelected | .Enqueue(_) | .PlayNext(_) | .MoveLine { .. } | .DropLine { .. }
+}
+
+priv fn is_line_place_msg(msg: Msg) -> bool { msg is .FocusLines | .StepLine(_) | .PlayLine }
+
+priv fn is_menu_msg(msg: Msg) -> bool { msg is .OpenMenu { .. } | .MenuSelected | .MenuNow }
+
+fn on_line(mut s: State, move msg: Msg) {
+    if is_menu_msg(msg) { return on_menu(mut s, move msg) }
+    if is_line_place_msg(msg) { return on_line_place(mut s, move msg) }
+    if msg is .QueueSelected | .NextSelected { add_selected(mut s, msg) } else { change_queue(mut s, move msg) }
+    prefetch_upcoming(mut s)
+}
+
+priv fn add_selected(mut s: State, msg: Msg) {
+    let .Some(.Song(idx)) = s.selected_item() else { return }
+    if msg is .NextSelected { play_next(mut s, idx) } else { enqueue(mut s, idx) }
+}
+
+priv fn change_queue(mut s: State, move msg: Msg) {
+    match move msg {
+        .Enqueue(idx) => enqueue(mut s, idx)
+        .PlayNext(idx) => play_next(mut s, idx)
+        other => change_line(mut s, move other)
+    }
+}
+
+priv fn enqueue(mut s: State, idx: u32) {
+    s.queue.enqueue(idx)
+    s.toast = "Added to queue"
+}
+
+priv fn play_next(mut s: State, idx: u32) {
+    s.queue.play_next(idx)
+    s.toast = "Plays next"
+}
+
+priv fn change_line(mut s: State, move msg: Msg) {
+    match move msg {
+        .MoveLine { song, from, to } => move_line(mut s, song, from, to)
+        .DropLine { song, at } => if s.queue.find_line(at, song) is .Some(line) { s.queue.drop_line(line) }
+        _ => {}
+    }
+    forget_line(mut s)
+}
+
+priv fn move_line(mut s: State, song: u32, from: u64, to: u64) {
+    let .Some(line) = s.queue.find_line(from, song) else { return }
+    let gone = from - line
+    let dest = to - std.num.min(gone, to)
+    s.queue.move_line(line, dest)
+    if s.line_at() == .Some(line) { s.line = .Some(dest) }
+}
+
+fn forget_line(mut s: State) { if s.queue.lines() == 0 { s.line = .None } }
+
+priv fn State.last_line(s: State) -> Option<u64> {
+    let left = s.queue.lines()
+    if left == 0 { .None } else { .Some(left - 1) }
+}
+
+pub fn State.line_at(s: State) -> Option<u64> {
+    let .Some(line) = s.line else { return .None }
+    let .Some(last) = s.last_line() else { return .None }
+    .Some(std.num.min(line, last))
+}
+
+pub fn State.line_song(s: State) -> Option<(u64, u32)> {
+    let .Some(at) = s.line_at() else { return .None }
+    .Some((at, s.queue.upcoming(at + 1)[at]))
+}
+
+priv fn on_line_place(mut s: State, move msg: Msg) {
+    match move msg {
+        .StepLine(by) => step_line(mut s, by)
+        .PlayLine => if s.line_at() is .Some(at) { on(mut s, .SkipAhead(at + 1)) }
+        _ => focus_lines(mut s)
+    }
+}
+
+priv fn step_line(mut s: State, by: i64) {
+    let .Some(at) = s.line_at() else { return }
+    let last = s.last_line() ?? 0
+    s.line = .Some(std.num.clamp(at.to_i64() + by, 0i64, last.to_i64()).to_u64())
+}
+
+priv fn focus_lines(mut s: State) {
+    let was = s.line_at()
+    s.line = .None
+    if was is .Some(_) || s.last_line() is .None { return }
+    s.drawer = .Queue
+    s.line = .Some(0)
+}

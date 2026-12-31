@@ -1,0 +1,63 @@
+namespace gui
+
+priv const MENU_W: f32 = 268.0
+priv const MENU_EDGE: f32 = 8.0
+pub const MENU_ROW: f32 = 42.0
+
+pub fn is_over(m: Msg) -> bool { m is .OpenPalette | .OpenChannels | .Pick(_) | .Escape || is_menu(m) }
+
+priv fn is_menu(m: Msg) -> bool { m is .Menu { .. } | .MenuKey | .LineMenu(_) | .Carry(_) | .PutDown | .LetLine | .ShiftLine(_) }
+
+fn on_menu(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Menu { aim, x, y } => open_menu(mut s, .Some(aim), (x, y), mut cmds)
+        .MenuKey => open_menu(mut s, s.picked_aim(), s.picked_place(), mut cmds)
+        .LineMenu(line) => open_menu(mut s, s.aim_of_line(line), s.line_place(line), mut cmds)
+        other => on_line(mut s, move other, mut cmds)
+    }
+}
+
+priv fn State.line_place(s: State, line: u64) -> (f32, f32) { (s.w - RIGHT_WIDE * 0.5, s.queue_top() + (line.to_f32() + 0.5) * QUEUE_ROW - s.right_off) }
+
+priv fn open_menu(mut s: State, aim: Option<Aim>, place: (f32, f32), mut cmds: ui.Cmds<Msg>) {
+    s.core.palette = .None
+    let .Some(found) = aim else { return }
+    cmds.focus(ui.Id.none())
+    tell_core(mut s, .OpenMenu { song: found.song, line: found.line })
+    s.menu_at = .Some(place)
+}
+
+priv fn on_line(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Carry(carry) => s.carry = .Some(carry)
+        .PutDown => put_down(mut s)
+        .ShiftLine(carry) => {
+            move_line(mut s, carry)
+            cmds.focus(s.line_id(carry.to))
+        }
+        _ => s.carry = .None
+    }
+}
+
+priv fn move_line(mut s: State, carry: Carry) { tell_core(mut s, .MoveLine { song: carry.song, from: carry.from, to: carry.to }) }
+
+priv fn put_down(mut s: State) {
+    let .Some(carry) = std.mem.replace(mut s.carry, .None) else { return }
+    if carry.from != carry.to { move_line(mut s, carry) }
+}
+
+pub fn State.lines_shown(s: State) -> Vec<u32> {
+    let up = s.core.queue.upcoming(LINES_MOST)
+    let .Some(c) = s.carry else { return up }
+    if c.from >= up.len() || c.to >= up.len() { return up }
+    let song = up.try_remove(c.from) ?? return up
+    up.insert(c.to, song) ?? {}
+    up
+}
+
+pub fn State.menu_box(s: State, count: u64) -> (f32, f32, f32, f32) {
+    let h = count.to_f32() * MENU_ROW + 12.0
+    let (x, y) = s.menu_at ?? ((s.w - MENU_W) * 0.5, (s.h - h) * 0.5)
+    let top = if y + h + MENU_EDGE > s.h { y - h } else { y }
+    (std.f32.clamp(x, MENU_EDGE, s.w - MENU_W - MENU_EDGE), std.f32.clamp(top, MENU_EDGE, std.f32.max(s.h - h - MENU_EDGE, MENU_EDGE)), MENU_W, h)
+}

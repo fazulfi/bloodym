@@ -32,9 +32,14 @@ fn draw_rack(mut v: ui.View<Msg>, look: Covers, s: State, i: u64) {
         }
     }
     v.on_input { move e =>
-        let .Wheel { dx, dy, .. } = e.kind else { return .Pass }
+        let .Wheel { dx, dy, .. } = e.kind else { return rack_press(e, shelf, r, off) }
         if dx.abs() > dy.abs() { .Send(.Slip { key: key.clone(), by: dx / r.step(), most: r.most() }) } else { .Send(.Scroll(dy)) }
     }
+}
+
+priv fn rack_press(e: ui.InputEvent, shelf: core.Shelf, r: Reel, off: f32) -> ui.Reply<Msg> {
+    let .Some(at) = r.item_at(off, e.x, e.y) else { return .Pass }
+    if shelf.items[at] is .Song(song) { menu_press(e, Aim { song }) } else { .Pass }
 }
 
 priv fn draw_column(mut v: ui.View<Msg>, look: Covers, s: State, i: u64, r: Reel, col: u64) {
@@ -113,7 +118,7 @@ priv fn draw_card(mut v: ui.View<Msg>, look: Covers, s: State, j: u64, x: Thing,
         v.on_click(x.tap(spot))
         v.stack("art", ui.Box { w: px(size), h: px(size) }) { v => draw_art(mut v, look, s, x, size, spot, over) }
         v.spacer("s", .Fill, px(9.0))
-        v.text_box("t", x.title, .Fill, px(22.0), v.style(type_of(16.0, MEDIUM, x.name_ink())))
-        v.text_box("b", x.note, .Fill, px(20.0), v.style(type_of(14.0, REGULAR, DIM)))
+        line_in(mut v, "t", x.title, .Fill, 22.0, type_of(16.0, MEDIUM, x.name_ink()))
+        line_in(mut v, "b", x.note, .Fill, 20.0, type_of(14.0, REGULAR, DIM))
     }
 }
