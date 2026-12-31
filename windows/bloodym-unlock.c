@@ -10,6 +10,15 @@ static int usage(void) {
     return 2;
 }
 
+static int pump(FILE *in, FILE *out) {
+    char buf[65536];
+    size_t got = 0;
+    while ((got = fread(buf, 1, sizeof(buf), in)) > 0) {
+        if (fwrite(buf, 1, got, out) != got) return 1;
+    }
+    return ferror(in) != 0;
+}
+
 static int copy_file(const char *from, const char *to) {
     FILE *in = fopen(from, "rb");
     if (!in) {
@@ -22,16 +31,7 @@ static int copy_file(const char *from, const char *to) {
         fprintf(stderr, "bloodym-unlock: cannot write %s\n", to);
         return 1;
     }
-    char buf[65536];
-    size_t got = 0;
-    int failed = 0;
-    while ((got = fread(buf, 1, sizeof(buf), in)) > 0) {
-        if (fwrite(buf, 1, got, out) != got) {
-            failed = 1;
-            break;
-        }
-    }
-    if (ferror(in)) failed = 1;
+    int failed = pump(in, out);
     fclose(in);
     if (fclose(out) != 0) failed = 1;
     if (failed) {

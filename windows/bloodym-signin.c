@@ -31,35 +31,31 @@ static bool g_found;
 static bool g_failed;
 static bool g_navigating;
 
-static bool parent_is_gui(void) {
-    DWORD me = GetCurrentProcessId();
+static bool find_process(DWORD pid, PROCESSENTRY32W *out) {
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE) return false;
     PROCESSENTRY32W entry;
     entry.dwSize = sizeof(entry);
-    DWORD parent = 0;
-    if (Process32FirstW(snap, &entry)) {
-        do {
-            if (entry.th32ProcessID == me) {
-                parent = entry.th32ParentProcessID;
-                break;
-            }
-        } while (Process32NextW(snap, &entry));
-    }
-    bool ok = false;
-    if (parent != 0) {
-        entry.dwSize = sizeof(entry);
-        if (Process32FirstW(snap, &entry)) {
-            do {
-                if (entry.th32ProcessID == parent) {
-                    ok = _wcsicmp(entry.szExeFile, L"bloodym-gui.exe") == 0;
-                    break;
-                }
-            } while (Process32NextW(snap, &entry));
+    bool found = false;
+    BOOL more = Process32FirstW(snap, &entry);
+    while (more) {
+        if (entry.th32ProcessID == pid) {
+            *out = entry;
+            found = true;
+            break;
         }
+        more = Process32NextW(snap, &entry);
     }
     CloseHandle(snap);
-    return ok;
+    return found;
+}
+
+static bool parent_is_gui(void) {
+    PROCESSENTRY32W me;
+    if (!find_process(GetCurrentProcessId(), &me)) return false;
+    PROCESSENTRY32W parent;
+    if (!find_process(me.th32ParentProcessID, &parent)) return false;
+    return _wcsicmp(parent.szExeFile, L"bloodym-gui.exe") == 0;
 }
 
 static bool vault_save(const wchar_t *cookie) {
@@ -134,42 +130,56 @@ static ULONG STDMETHODCALLTYPE cookie_release(ICoreWebView2GetCookiesCompletedHa
     if (n == 0) free(This);
     return (ULONG)n;
 }
-static HRESULT STDMETHODCALLTYPE cookie_invoke(ICoreWebView2GetCookiesCompletedHandler *iface, HRESULT result, ICoreWebView2CookieList *list) {
-    (void)iface;
-    if (FAILED(result) || !list) {
-        g_failed = true;
-        finish();
-        return S_OK;
+static void append_pair(const wchar_t *name, const wchar_t *value, size_t *used) {
+    size_t nlen = wcslen(name);
+    size_t vlen = wcslen(value);
+    if (*used + nlen + vlen + 3 >= COOKIE_CAP) return;
+    if (*used > 0) {
+        g_cookie[(*used)++] = L';';
+        g_cookie[(*used)++] = L' ';
     }
+    wcscpy(g_cookie + *used, name);
+    *used += nlen;
+    g_cookie[(*used)++] = L'=';
+    wcscpy(g_cookie + *used, value);
+    *used += vlen;
+    g_cookie[*used] = L'\0';
+}
+
+static bool take_cookie(ICoreWebView2CookieList *list, UINT i, size_t *used) {
+    ICoreWebView2Cookie *cookie = NULL;
+    if (FAILED(list->lpVtbl->GetValueAtIndex(list, i, &cookie)) || !cookie) return false;
+    LPWSTR name = NULL;
+    LPWSTR value = NULL;
+    cookie->lpVtbl->get_Name(cookie, &name);
+    cookie->lpVtbl->get_Value(cookie, &value);
+    bool sapisid = false;
+    if (name && value) {
+        sapisid = wcscmp(name, L"SAPISID") == 0;
+        append_pair(name, value, used);
+    }
+    CoTaskMemFree(name);
+    CoTaskMemFree(value);
+    cookie->lpVtbl->Release(cookie);
+    return sapisid;
+}
+
+static bool scan_cookies(ICoreWebView2CookieList *list) {
     UINT count = 0;
     list->lpVtbl->get_Count(list, &count);
     bool has_sapisid = false;
     size_t used = 0;
     g_cookie[0] = L'\0';
     for (UINT i = 0; i < count; i++) {
-        ICoreWebView2Cookie *cookie = NULL;
-        if (FAILED(list->lpVtbl->GetValueAtIndex(list, i, &cookie)) || !cookie) continue;
-        LPWSTR name = NULL, value = NULL;
-        cookie->lpVtbl->get_Name(cookie, &name);
-        cookie->lpVtbl->get_Value(cookie, &value);
-        if (name && value) {
-            if (wcscmp(name, L"SAPISID") == 0) has_sapisid = true;
-            size_t need = wcslen(name) + wcslen(value) + 3;
-            if (used + need < COOKIE_CAP) {
-                if (used > 0) { g_cookie[used++] = L';'; g_cookie[used++] = L' '; }
-                wcscpy(g_cookie + used, name);
-                used += wcslen(name);
-                g_cookie[used++] = L'=';
-                wcscpy(g_cookie + used, value);
-                used += wcslen(value);
-                g_cookie[used] = L'\0';
-            }
-        }
-        if (name) CoTaskMemFree(name);
-        if (value) CoTaskMemFree(value);
-        cookie->lpVtbl->Release(cookie);
+        if (take_cookie(list, i, &used)) has_sapisid = true;
     }
-    if (has_sapisid) g_found = true;
+    return has_sapisid;
+}
+
+static HRESULT STDMETHODCALLTYPE cookie_invoke(ICoreWebView2GetCookiesCompletedHandler *iface, HRESULT result, ICoreWebView2CookieList *list) {
+    (void)iface;
+    if (FAILED(result) || !list) g_failed = true;
+    else if (scan_cookies(list)) g_found = true;
     finish();
     return S_OK;
 }
@@ -178,18 +188,24 @@ static ICoreWebView2GetCookiesCompletedHandlerVtbl g_cookie_vtbl = {
     cookie_qi, cookie_addref, cookie_release, cookie_invoke,
 };
 
-static HRESULT ask_cookies(ICoreWebView2 *webview) {
+static ICoreWebView2CookieManager *cookie_manager(ICoreWebView2 *webview) {
     ICoreWebView2_2 *web2 = NULL;
-    if (FAILED(webview->lpVtbl->QueryInterface(webview, &IID_ICoreWebView2_2, (void **)&web2)) || !web2) return E_NOINTERFACE;
+    if (FAILED(webview->lpVtbl->QueryInterface(webview, &IID_ICoreWebView2_2, (void **)&web2)) || !web2) return NULL;
     ICoreWebView2CookieManager *manager = NULL;
     HRESULT hr = web2->lpVtbl->get_CookieManager(web2, &manager);
     web2->lpVtbl->Release(web2);
-    if (FAILED(hr) || !manager) return E_FAIL;
+    if (FAILED(hr) || !manager) return NULL;
+    return manager;
+}
+
+static HRESULT ask_cookies(ICoreWebView2 *webview) {
+    ICoreWebView2CookieManager *manager = cookie_manager(webview);
+    if (!manager) return E_FAIL;
     CookieHandler *handler = (CookieHandler *)calloc(1, sizeof(CookieHandler));
     if (!handler) { manager->lpVtbl->Release(manager); return E_OUTOFMEMORY; }
     handler->lpVtbl = &g_cookie_vtbl;
     handler->ref = 1;
-    hr = manager->lpVtbl->GetCookies(manager, L"https://music.youtube.com/", (ICoreWebView2GetCookiesCompletedHandler *)handler);
+    HRESULT hr = manager->lpVtbl->GetCookies(manager, L"https://music.youtube.com/", (ICoreWebView2GetCookiesCompletedHandler *)handler);
     manager->lpVtbl->Release(manager);
     if (FAILED(hr)) handler->lpVtbl->Release((ICoreWebView2GetCookiesCompletedHandler *)handler);
     return hr;
@@ -220,16 +236,20 @@ static ULONG STDMETHODCALLTYPE nav_release(ICoreWebView2NavigationCompletedEvent
     if (n == 0) free(This);
     return (ULONG)n;
 }
-static HRESULT STDMETHODCALLTYPE nav_invoke(ICoreWebView2NavigationCompletedEventHandler *iface, ICoreWebView2 *sender, ICoreWebView2NavigationCompletedEventArgs *args) {
-    (void)iface;
-    if (g_found || g_failed || g_navigating) return S_OK;
+static bool arrived_on_music(ICoreWebView2 *sender, ICoreWebView2NavigationCompletedEventArgs *args) {
     BOOL success = FALSE;
     args->lpVtbl->get_IsSuccess(args, &success);
     LPWSTR uri = NULL;
-    if (FAILED(sender->lpVtbl->get_Source(sender, &uri)) || !uri) return S_OK;
+    if (FAILED(sender->lpVtbl->get_Source(sender, &uri)) || !uri) return false;
     bool on_music = wcsstr(uri, L"music.youtube.com") != NULL;
     CoTaskMemFree(uri);
-    if (!on_music || !success) return S_OK;
+    return on_music && success != 0;
+}
+
+static HRESULT STDMETHODCALLTYPE nav_invoke(ICoreWebView2NavigationCompletedEventHandler *iface, ICoreWebView2 *sender, ICoreWebView2NavigationCompletedEventArgs *args) {
+    (void)iface;
+    if (g_found || g_failed || g_navigating) return S_OK;
+    if (!arrived_on_music(sender, args)) return S_OK;
     g_navigating = true;
     if (FAILED(ask_cookies(sender))) {
         g_navigating = false;
@@ -378,7 +398,7 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
     }
 }
 
-static bool ask_google(void) {
+static HWND create_signin_window(void) {
     WNDCLASSW wc;
     memset(&wc, 0, sizeof(wc));
     wc.lpfnWndProc = window_proc;
@@ -387,9 +407,11 @@ static bool ask_google(void) {
     wc.hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW);
     wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
     RegisterClassW(&wc);
-    g_hwnd = CreateWindowExW(0, wc.lpszClassName, L"Sign in to YouTube Music", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-                             CW_USEDEFAULT, CW_USEDEFAULT, 560, 760, NULL, NULL, wc.hInstance, NULL);
-    if (!g_hwnd) return false;
+    return CreateWindowExW(0, wc.lpszClassName, L"Sign in to YouTube Music", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                           CW_USEDEFAULT, CW_USEDEFAULT, 560, 760, NULL, NULL, wc.hInstance, NULL);
+}
+
+static bool start_webview(HWND hwnd) {
     wchar_t temp[MAX_PATH * 2];
     DWORD n = GetTempPathW(MAX_PATH, temp);
     wchar_t data[MAX_PATH * 2];
@@ -399,9 +421,25 @@ static bool ask_google(void) {
     handler->lpVtbl = &g_env_vtbl;
     handler->ref = 1;
     HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(NULL, data, NULL, (ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler *)handler);
-    if (FAILED(hr)) {
-        handler->lpVtbl->Release((ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler *)handler);
+    if (SUCCEEDED(hr)) return true;
+    handler->lpVtbl->Release((ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler *)handler);
+    return false;
+}
+
+static void release_webview(void) {
+    if (g_webview) g_webview->lpVtbl->Release(g_webview);
+    if (g_controller) g_controller->lpVtbl->Release(g_controller);
+    g_webview = NULL;
+    g_controller = NULL;
+    g_hwnd = NULL;
+}
+
+static bool ask_google(void) {
+    g_hwnd = create_signin_window();
+    if (!g_hwnd) return false;
+    if (!start_webview(g_hwnd)) {
         DestroyWindow(g_hwnd);
+        g_hwnd = NULL;
         return false;
     }
     MSG msg;
@@ -409,11 +447,7 @@ static bool ask_google(void) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    if (g_webview) g_webview->lpVtbl->Release(g_webview);
-    if (g_controller) g_controller->lpVtbl->Release(g_controller);
-    g_webview = NULL;
-    g_controller = NULL;
-    g_hwnd = NULL;
+    release_webview();
     return g_found;
 }
 
@@ -428,17 +462,13 @@ static int hand_over(const wchar_t *cookie) {
     return 0;
 }
 
-int main(int argc, char **argv) {
-    if (argc != 2 || !parent_is_gui()) {
-        fputs("bloodym-signin is started by bloodym-gui\n", stderr);
-        return 2;
-    }
-    if (strcmp(argv[1], "session") == 0) {
-        wchar_t cookie[COOKIE_CAP];
-        return vault_load(cookie, COOKIE_CAP) ? hand_over(cookie) : 1;
-    }
-    if (strcmp(argv[1], "signout") == 0) return vault_clear() ? 0 : 1;
-    if (strcmp(argv[1], "signin") != 0) return 2;
+static int do_session(void) {
+    wchar_t cookie[COOKIE_CAP];
+    if (!vault_load(cookie, COOKIE_CAP)) return 1;
+    return hand_over(cookie);
+}
+
+static int do_signin(void) {
     HRESULT co = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     wchar_t cookie[COOKIE_CAP];
     bool ok = ask_google();
@@ -448,4 +478,19 @@ int main(int argc, char **argv) {
     }
     if (SUCCEEDED(co)) CoUninitialize();
     return ok ? hand_over(cookie) : 1;
+}
+
+static int dispatch(const char *verb) {
+    if (strcmp(verb, "session") == 0) return do_session();
+    if (strcmp(verb, "signout") == 0) return vault_clear() ? 0 : 1;
+    if (strcmp(verb, "signin") == 0) return do_signin();
+    return 2;
+}
+
+int main(int argc, char **argv) {
+    if (argc != 2 || !parent_is_gui()) {
+        fputs("bloodym-signin is started by bloodym-gui\n", stderr);
+        return 2;
+    }
+    return dispatch(argv[1]);
 }

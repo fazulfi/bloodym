@@ -17,6 +17,10 @@ static const GUID bym_iid_smtc = { 0x99fa3ff4, 0x1742, 0x42a6, { 0x90, 0x2e, 0x0
 static const GUID bym_iid_smtc2 = { 0xea98d2f6, 0x7f3c, 0x4af2, { 0xa5, 0x86, 0x72, 0x88, 0x98, 0x08, 0xef, 0xb1 } };
 static const GUID bym_iid_music2 = { 0x00368462, 0x97d3, 0x44b9, { 0xb0, 0x0f, 0x00, 0x8a, 0xfc, 0xef, 0xaf, 0x18 } };
 
+static const int32_t PLAYBACK_STATES[4] = { 2, 1, 3, 4 };
+static const uint32_t BUTTON_KINDS[8] = { BYM_ORDER_PLAY, BYM_ORDER_PAUSE, 0, 0, 0, 0, BYM_ORDER_NEXT, BYM_ORDER_PREV };
+static const uint32_t BUTTON_NEEDS[8] = { BYM_CAN_PLAY, BYM_CAN_PLAY, 0, 0, 0, 0, BYM_CAN_NEXT, BYM_CAN_PREV };
+
 typedef HRESULT (STDMETHODCALLTYPE *BymQIFn)(void *, const GUID *, void **);
 typedef ULONG (STDMETHODCALLTYPE *BymReleaseFn)(void *);
 typedef HRESULT (STDMETHODCALLTYPE *BymGetForWindowFn)(void *, HWND, const GUID *, void **);
@@ -37,6 +41,16 @@ typedef struct {
     LONG ref;
 } BymHandler;
 
+typedef struct {
+    BymNowFacts facts;
+    uint32_t tlen;
+    uint32_t alen;
+    uint32_t blen;
+    uint8_t title[TEXT_CAP];
+    uint8_t artist[TEXT_CAP];
+    uint8_t album[TEXT_CAP];
+} BymSnap;
+
 static struct {
     SRWLOCK lock;
     BymNowOrder orders[ORDERS_KEPT];
@@ -47,13 +61,7 @@ static struct {
     HANDLE thread;
     HANDLE ready;
     BOOL alive;
-    BymNowFacts facts;
-    uint32_t tlen;
-    uint32_t alen;
-    uint32_t blen;
-    uint8_t title[TEXT_CAP];
-    uint8_t artist[TEXT_CAP];
-    uint8_t album[TEXT_CAP];
+    BymSnap snap;
 } desk = { .wake_fd = -1 };
 
 static void *live_smtc;
@@ -97,12 +105,9 @@ static HRESULT STDMETHODCALLTYPE button_invoke(void *self, void *sender, void *a
     (void)self;
     (void)sender;
     int32_t button = -1;
-    if (args && SUCCEEDED(BYM_FN(args, 6, BymGetIntFn)(args, &button))) {
-        if (button == 0) push_order(BYM_ORDER_PLAY, BYM_CAN_PLAY, 0);
-        else if (button == 1) push_order(BYM_ORDER_PAUSE, BYM_CAN_PLAY, 0);
-        else if (button == 6) push_order(BYM_ORDER_NEXT, BYM_CAN_NEXT, 0);
-        else if (button == 7) push_order(BYM_ORDER_PREV, BYM_CAN_PREV, 0);
-    }
+    if (!args) return S_OK;
+    if (FAILED(BYM_FN(args, 6, BymGetIntFn)(args, &button))) return S_OK;
+    if (button >= 0 && button < 8 && BUTTON_NEEDS[button]) push_order(BUTTON_KINDS[button], BUTTON_NEEDS[button], 0);
     return S_OK;
 }
 
@@ -121,107 +126,115 @@ static void *const position_vtbl[4] = { (void *)handler_qi, (void *)handler_addr
 static BymHandler button_handler = { .vtbl = (void **)button_vtbl, .ref = 1 };
 static BymHandler position_handler = { .vtbl = (void **)position_vtbl, .ref = 1 };
 
-static HSTRING text_hstring(const uint8_t *bytes, uint32_t len) {
+static HSTRING empty_hstring(void) {
     HSTRING out = NULL;
-    if (!len || len > TEXT_CAP) {
-        WindowsCreateString(L"", 0, &out);
-        return out;
-    }
+    WindowsCreateString(L"", 0, &out);
+    return out;
+}
+
+static wchar_t *wide_dup(const uint8_t *bytes, uint32_t len, int *out_len) {
     int wlen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, (const char *)bytes, (int)len, NULL, 0);
-    if (wlen <= 0) {
-        WindowsCreateString(L"", 0, &out);
-        return out;
-    }
+    if (wlen <= 0) return NULL;
     wchar_t *wide = (wchar_t *)HeapAlloc(GetProcessHeap(), 0, (size_t)wlen * sizeof(wchar_t));
     if (!wide) return NULL;
-    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, (const char *)bytes, (int)len, wide, wlen) == wlen) {
-        if (FAILED(WindowsCreateString(wide, (UINT32)wlen, &out))) out = NULL;
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, (const char *)bytes, (int)len, wide, wlen) != wlen) {
+        HeapFree(GetProcessHeap(), 0, wide);
+        return NULL;
     }
+    *out_len = wlen;
+    return wide;
+}
+
+static HSTRING text_hstring(const uint8_t *bytes, uint32_t len) {
+    HSTRING out = NULL;
+    int wlen = 0;
+    if (!bytes || !len || len > TEXT_CAP) return empty_hstring();
+    wchar_t *wide = wide_dup(bytes, len, &wlen);
+    if (!wide) return empty_hstring();
+    if (FAILED(WindowsCreateString(wide, (UINT32)wlen, &out))) out = empty_hstring();
     HeapFree(GetProcessHeap(), 0, wide);
     return out;
 }
 
-static void apply_show(void) {
-    if (!live_smtc || !live_updater) return;
-    BymNowFacts f;
-    uint8_t title[TEXT_CAP];
-    uint8_t artist[TEXT_CAP];
-    uint8_t album[TEXT_CAP];
-    uint32_t tl;
-    uint32_t al;
-    uint32_t bl;
-    AcquireSRWLockShared(&desk.lock);
-    f = desk.facts;
-    tl = desk.tlen;
-    al = desk.alen;
-    bl = desk.blen;
-    if (tl) memcpy(title, desk.title, tl);
-    if (al) memcpy(artist, desk.artist, al);
-    if (bl) memcpy(album, desk.album, bl);
-    ReleaseSRWLockShared(&desk.lock);
+static void put_text(void *music, int slot, const uint8_t *bytes, uint32_t len) {
+    HSTRING text = text_hstring(bytes, len);
+    if (!text) return;
+    BYM_FN(music, slot, BymPutTextFn)(music, text);
+    WindowsDeleteString(text);
+}
 
-    BYM_FN(live_smtc, 11, BymPutIntFn)(live_smtc, TRUE);
-    BYM_FN(live_smtc, 15, BymPutIntFn)(live_smtc, FALSE);
-    BYM_FN(live_smtc, 13, BymPutIntFn)(live_smtc, (f.allows & BYM_CAN_PLAY) != 0);
-    BYM_FN(live_smtc, 17, BymPutIntFn)(live_smtc, (f.allows & BYM_CAN_PLAY) != 0);
-    BYM_FN(live_smtc, 27, BymPutIntFn)(live_smtc, (f.allows & BYM_CAN_NEXT) != 0);
-    BYM_FN(live_smtc, 25, BymPutIntFn)(live_smtc, (f.allows & BYM_CAN_PREV) != 0);
-    if (f.state == BYM_NOW_STOPPED) {
-        BYM_FN(live_smtc, 7, BymPutIntFn)(live_smtc, 2);
+static void enable_buttons(void *smtc, uint32_t allows) {
+    BYM_FN(smtc, 11, BymPutIntFn)(smtc, TRUE);
+    BYM_FN(smtc, 15, BymPutIntFn)(smtc, FALSE);
+    BYM_FN(smtc, 13, BymPutIntFn)(smtc, (allows & BYM_CAN_PLAY) != 0);
+    BYM_FN(smtc, 17, BymPutIntFn)(smtc, (allows & BYM_CAN_PLAY) != 0);
+    BYM_FN(smtc, 27, BymPutIntFn)(smtc, (allows & BYM_CAN_NEXT) != 0);
+    BYM_FN(smtc, 25, BymPutIntFn)(smtc, (allows & BYM_CAN_PREV) != 0);
+}
+
+static void publish_music(const BymSnap *snap) {
+    void *music = NULL;
+    if (FAILED(BYM_FN(live_updater, 12, BymGetPtrFn)(live_updater, &music))) return;
+    if (!music) return;
+    put_text(music, 7, snap->title, snap->tlen);
+    put_text(music, 11, snap->artist, snap->alen);
+    void *music2 = NULL;
+    if (SUCCEEDED(BYM_FN(music, 0, BymQIFn)(music, &bym_iid_music2, &music2)) && music2) {
+        put_text(music2, 7, snap->album, snap->blen);
+        BYM_FN(music2, 2, BymReleaseFn)(music2);
+    }
+    BYM_FN(music, 2, BymReleaseFn)(music);
+}
+
+static void publish_meta(const BymSnap *snap) {
+    BYM_FN(live_updater, 7, BymPutIntFn)(live_updater, 1);
+    publish_music(snap);
+    BYM_FN(live_updater, 17, BymVoidFn)(live_updater);
+}
+
+static void publish_status(uint32_t state) {
+    int32_t status = state < 4 ? PLAYBACK_STATES[state] : 2;
+    BYM_FN(live_smtc, 7, BymPutIntFn)(live_smtc, status);
+}
+
+static void publish_timeline(const BymSnap *snap) {
+    HSTRING cls = NULL;
+    void *timeline = NULL;
+    WindowsCreateString(L"Windows.Media.SystemMediaTransportControlsTimelineProperties", BYM_WSTRLEN(L"Windows.Media.SystemMediaTransportControlsTimelineProperties"), &cls);
+    if (!cls) return;
+    HRESULT hr = RoActivateInstance(cls, (IInspectable **)&timeline);
+    WindowsDeleteString(cls);
+    if (FAILED(hr) || !timeline) return;
+    int64_t dur = (int64_t)(snap->facts.dur_ms * 10000ull);
+    int64_t pos = (int64_t)(snap->facts.pos_ms * 10000ull);
+    if (snap->facts.dur_ms && pos > dur) pos = dur;
+    BYM_FN(timeline, 7, BymPutI64Fn)(timeline, 0);
+    BYM_FN(timeline, 11, BymPutI64Fn)(timeline, 0);
+    BYM_FN(timeline, 9, BymPutI64Fn)(timeline, dur);
+    BYM_FN(timeline, 13, BymPutI64Fn)(timeline, dur);
+    BYM_FN(timeline, 15, BymPutI64Fn)(timeline, pos);
+    BYM_FN(live_smtc2, 12, BymUpdateTimelineFn)(live_smtc2, timeline);
+    BYM_FN(timeline, 2, BymReleaseFn)(timeline);
+}
+
+static void apply_show(void) {
+    BymSnap snap;
+    if (!live_smtc || !live_updater) return;
+    AcquireSRWLockShared(&desk.lock);
+    snap = desk.snap;
+    ReleaseSRWLockShared(&desk.lock);
+    enable_buttons(live_smtc, snap.facts.allows);
+    if (snap.facts.state == BYM_NOW_STOPPED) {
+        publish_status(BYM_NOW_STOPPED);
         BYM_FN(live_updater, 16, BymVoidFn)(live_updater);
         BYM_FN(live_updater, 17, BymVoidFn)(live_updater);
         return;
     }
-    BYM_FN(live_updater, 7, BymPutIntFn)(live_updater, 1);
-    void *music = NULL;
-    if (SUCCEEDED(BYM_FN(live_updater, 12, BymGetPtrFn)(live_updater, &music)) && music) {
-        HSTRING text;
-        text = text_hstring(title, tl);
-        if (text) {
-            BYM_FN(music, 7, BymPutTextFn)(music, text);
-            WindowsDeleteString(text);
-        }
-        text = text_hstring(artist, al);
-        if (text) {
-            BYM_FN(music, 11, BymPutTextFn)(music, text);
-            WindowsDeleteString(text);
-        }
-        void *music2 = NULL;
-        if (SUCCEEDED(BYM_FN(music, 0, BymQIFn)(music, &bym_iid_music2, &music2)) && music2) {
-            text = text_hstring(album, bl);
-            if (text) {
-                BYM_FN(music2, 7, BymPutTextFn)(music2, text);
-                WindowsDeleteString(text);
-            }
-            BYM_FN(music2, 2, BymReleaseFn)(music2);
-        }
-        BYM_FN(music, 2, BymReleaseFn)(music);
-    }
-    BYM_FN(live_updater, 17, BymVoidFn)(live_updater);
-    int32_t status = 2;
-    if (f.state == BYM_NOW_WAITING) status = 1;
-    else if (f.state == BYM_NOW_PLAYING) status = 3;
-    else if (f.state == BYM_NOW_PAUSED) status = 4;
-    BYM_FN(live_smtc, 7, BymPutIntFn)(live_smtc, status);
-    if (live_smtc2) {
-        HSTRING cls = NULL;
-        WindowsCreateString(L"Windows.Media.SystemMediaTransportControlsTimelineProperties", BYM_WSTRLEN(L"Windows.Media.SystemMediaTransportControlsTimelineProperties"), &cls);
-        void *timeline = NULL;
-        if (cls && SUCCEEDED(RoActivateInstance(cls, (IInspectable **)&timeline)) && timeline) {
-            int64_t dur = (int64_t)(f.dur_ms * 10000ull);
-            int64_t pos = (int64_t)(f.pos_ms * 10000ull);
-            if (f.dur_ms && pos > dur) pos = dur;
-            BYM_FN(timeline, 7, BymPutI64Fn)(timeline, 0);
-            BYM_FN(timeline, 11, BymPutI64Fn)(timeline, 0);
-            BYM_FN(timeline, 9, BymPutI64Fn)(timeline, dur);
-            BYM_FN(timeline, 13, BymPutI64Fn)(timeline, dur);
-            BYM_FN(timeline, 15, BymPutI64Fn)(timeline, pos);
-            BYM_FN(live_smtc2, 12, BymUpdateTimelineFn)(live_smtc2, timeline);
-            BYM_FN(timeline, 2, BymReleaseFn)(timeline);
-        }
-        if (cls) WindowsDeleteString(cls);
-        if (f.state == BYM_NOW_PLAYING) BYM_FN(live_smtc2, 11, BymPutDoubleFn)(live_smtc2, 1.0);
-    }
+    publish_meta(&snap);
+    publish_status(snap.facts.state);
+    if (!live_smtc2) return;
+    publish_timeline(&snap);
+    if (snap.facts.state == BYM_NOW_PLAYING) BYM_FN(live_smtc2, 11, BymPutDoubleFn)(live_smtc2, 1.0);
 }
 
 static LRESULT CALLBACK smtc_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -242,73 +255,76 @@ static LRESULT CALLBACK smtc_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-static DWORD WINAPI smtc_thread(void *arg) {
-    (void)arg;
-    HRESULT hr = RoInitialize(RO_INIT_MULTITHREADED);
-    if (FAILED(hr)) {
-        SetEvent(desk.ready);
-        return 0;
-    }
+static HWND create_media_window(void) {
     WNDCLASSW wc;
     memset(&wc, 0, sizeof(wc));
     wc.lpfnWndProc = smtc_wndproc;
     wc.hInstance = GetModuleHandleW(NULL);
     wc.lpszClassName = L"BloodymMediaWindow";
-    if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
-        RoUninitialize();
-        SetEvent(desk.ready);
-        return 0;
-    }
-    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Bloodym", WS_OVERLAPPEDWINDOW, 0, 0, 1, 1, NULL, NULL, wc.hInstance, NULL);
-    if (!hwnd) {
-        RoUninitialize();
-        SetEvent(desk.ready);
-        return 0;
-    }
+    if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return NULL;
+    return CreateWindowExW(0, wc.lpszClassName, L"Bloodym", WS_OVERLAPPEDWINDOW, 0, 0, 1, 1, NULL, NULL, wc.hInstance, NULL);
+}
+
+static BOOL open_smtc(HWND hwnd) {
     HSTRING cls = NULL;
-    WindowsCreateString(L"Windows.Media.SystemMediaTransportControls", BYM_WSTRLEN(L"Windows.Media.SystemMediaTransportControls"), &cls);
     void *interop = NULL;
-    if (cls && SUCCEEDED(RoGetActivationFactory(cls, &bym_iid_interop, &interop)) && interop) {
-        BYM_FN(interop, 6, BymGetForWindowFn)(interop, hwnd, &bym_iid_smtc, &live_smtc);
-        BYM_FN(interop, 2, BymReleaseFn)(interop);
+    WindowsCreateString(L"Windows.Media.SystemMediaTransportControls", BYM_WSTRLEN(L"Windows.Media.SystemMediaTransportControls"), &cls);
+    if (!cls) return FALSE;
+    HRESULT hr = RoGetActivationFactory(cls, &bym_iid_interop, &interop);
+    WindowsDeleteString(cls);
+    if (FAILED(hr) || !interop) return FALSE;
+    BYM_FN(interop, 6, BymGetForWindowFn)(interop, hwnd, &bym_iid_smtc, &live_smtc);
+    BYM_FN(interop, 2, BymReleaseFn)(interop);
+    if (!live_smtc) return FALSE;
+    BYM_FN(live_smtc, 0, BymQIFn)(live_smtc, &bym_iid_smtc2, &live_smtc2);
+    BYM_FN(live_smtc, 8, BymGetPtrFn)(live_smtc, &live_updater);
+    BYM_FN(live_smtc, 32, BymAddEventFn)(live_smtc, &button_handler, &button_token);
+    if (live_smtc2) BYM_FN(live_smtc2, 13, BymAddEventFn)(live_smtc2, &position_handler, &position_token);
+    return live_updater != NULL;
+}
+
+static void close_smtc(void) {
+    if (!live_smtc) return;
+    if (button_token) BYM_FN(live_smtc, 33, BymRemoveEventFn)(live_smtc, button_token);
+    if (live_smtc2) {
+        if (position_token) BYM_FN(live_smtc2, 14, BymRemoveEventFn)(live_smtc2, position_token);
+        BYM_FN(live_smtc2, 2, BymReleaseFn)(live_smtc2);
+        live_smtc2 = NULL;
     }
-    if (cls) WindowsDeleteString(cls);
-    if (live_smtc) {
-        BYM_FN(live_smtc, 0, BymQIFn)(live_smtc, &bym_iid_smtc2, &live_smtc2);
-        BYM_FN(live_smtc, 8, BymGetPtrFn)(live_smtc, &live_updater);
-        BYM_FN(live_smtc, 32, BymAddEventFn)(live_smtc, &button_handler, &button_token);
-        if (live_smtc2) BYM_FN(live_smtc2, 13, BymAddEventFn)(live_smtc2, &position_handler, &position_token);
+    if (live_updater) {
+        BYM_FN(live_updater, 16, BymVoidFn)(live_updater);
+        BYM_FN(live_updater, 17, BymVoidFn)(live_updater);
+        BYM_FN(live_updater, 2, BymReleaseFn)(live_updater);
+        live_updater = NULL;
     }
-    BOOL live = live_smtc != NULL && live_updater != NULL;
+    BYM_FN(live_smtc, 2, BymReleaseFn)(live_smtc);
+    live_smtc = NULL;
+}
+
+static void pump_messages(void) {
+    MSG msg;
+    while (GetMessageW(&msg, NULL, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+}
+
+static DWORD WINAPI smtc_thread(void *arg) {
+    (void)arg;
+    if (FAILED(RoInitialize(RO_INIT_MULTITHREADED))) {
+        SetEvent(desk.ready);
+        return 0;
+    }
+    HWND hwnd = create_media_window();
+    BOOL live = hwnd && open_smtc(hwnd);
     AcquireSRWLockExclusive(&desk.lock);
     desk.hwnd = hwnd;
     desk.alive = live;
     ReleaseSRWLockExclusive(&desk.lock);
     SetEvent(desk.ready);
-    if (live) {
-        MSG msg;
-        while (GetMessageW(&msg, NULL, 0, 0) > 0) {
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
-    }
-    if (live_smtc) {
-        if (button_token) BYM_FN(live_smtc, 33, BymRemoveEventFn)(live_smtc, button_token);
-        if (live_smtc2) {
-            if (position_token) BYM_FN(live_smtc2, 14, BymRemoveEventFn)(live_smtc2, position_token);
-            BYM_FN(live_smtc2, 2, BymReleaseFn)(live_smtc2);
-            live_smtc2 = NULL;
-        }
-        if (live_updater) {
-            BYM_FN(live_updater, 16, BymVoidFn)(live_updater);
-            BYM_FN(live_updater, 17, BymVoidFn)(live_updater);
-            BYM_FN(live_updater, 2, BymReleaseFn)(live_updater);
-            live_updater = NULL;
-        }
-        BYM_FN(live_smtc, 2, BymReleaseFn)(live_smtc);
-        live_smtc = NULL;
-    }
-    DestroyWindow(hwnd);
+    if (live) pump_messages();
+    close_smtc();
+    if (hwnd) DestroyWindow(hwnd);
     RoUninitialize();
     return 0;
 }
@@ -362,24 +378,28 @@ void bym_now_close(void) {
     }
 }
 
+static size_t clamp_len(const uint8_t *bytes, size_t len) {
+    if (!bytes) return 0;
+    return len > TEXT_CAP ? TEXT_CAP : len;
+}
+
+static void store_text(uint8_t *dst, uint32_t *dst_len, const uint8_t *src, size_t len) {
+    *dst_len = (uint32_t)len;
+    if (len) memcpy(dst, src, len);
+}
+
 void bym_now_show(const uint8_t *title, size_t title_len, const uint8_t *artist, size_t artist_len,
                   const uint8_t *album, size_t album_len, const BymNowFacts *facts) {
     if (!facts) return;
-    if (!title) title_len = 0;
-    if (!artist) artist_len = 0;
-    if (!album) album_len = 0;
-    if (title_len > TEXT_CAP) title_len = TEXT_CAP;
-    if (artist_len > TEXT_CAP) artist_len = TEXT_CAP;
-    if (album_len > TEXT_CAP) album_len = TEXT_CAP;
+    title_len = clamp_len(title, title_len);
+    artist_len = clamp_len(artist, artist_len);
+    album_len = clamp_len(album, album_len);
     AcquireSRWLockExclusive(&desk.lock);
-    desk.facts = *facts;
+    desk.snap.facts = *facts;
     desk.allows = facts->allows;
-    desk.tlen = (uint32_t)title_len;
-    desk.alen = (uint32_t)artist_len;
-    desk.blen = (uint32_t)album_len;
-    if (title_len) memcpy(desk.title, title, title_len);
-    if (artist_len) memcpy(desk.artist, artist, artist_len);
-    if (album_len) memcpy(desk.album, album, album_len);
+    store_text(desk.snap.title, &desk.snap.tlen, title, title_len);
+    store_text(desk.snap.artist, &desk.snap.alen, artist, artist_len);
+    store_text(desk.snap.album, &desk.snap.blen, album, album_len);
     HWND hwnd = desk.hwnd;
     ReleaseSRWLockExclusive(&desk.lock);
     if (hwnd) PostMessageW(hwnd, WM_APP + 1, 0, 0);

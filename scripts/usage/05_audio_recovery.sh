@@ -2,6 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
+case "$(uname)" in Linux|Darwin) ;; *) echo "skipped: it is a Linux check"; exit 0 ;; esac
 mkdir -p out
 dir=$(mktemp -d out/audio.XXXXXX)
 trap 'rm -rf "$dir"' EXIT

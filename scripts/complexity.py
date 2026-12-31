@@ -24,6 +24,7 @@ BRANCH_WORD = re.compile(r"\b(?:if|while|for|loop|catch)\b")
 BRANCH_OP = re.compile(r"&&|\|\||\?\?")
 CONTROL_OPEN = re.compile(r"\b(?:if|else|while|for|loop|match|try|catch)\b")
 SKIP_DIRS = {".git", "out", "target", ".blood", "__pycache__"}
+VENDOR_DIRS = {"quickjs"}
 
 
 @dataclass
@@ -206,8 +207,12 @@ def describe(path, fn):
     )
 
 
+def is_vendored(path):
+    return bool(VENDOR_DIRS & set(Path(path).parts))
+
+
 def sources(paths):
-    return [path for path in paths if Path(path).is_dir() or lizard_languages.get_reader_for(path)]
+    return [path for path in paths if not is_vendored(path) and (Path(path).is_dir() or lizard_languages.get_reader_for(path))]
 
 
 def lizard_violations(paths, ranges_for):

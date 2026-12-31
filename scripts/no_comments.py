@@ -8,7 +8,7 @@ import tokenize
 from pathlib import Path
 
 ALLOWED = re.compile(r"^(upstream|spec|legal): \S+ — \S.*$")
-SKIPPED_DIRS = {"node_modules", ".git", "dist", "build", ".venv", "venv", "target", "__pycache__", "out"}
+SKIPPED_DIRS = {"node_modules", ".git", "dist", "build", ".venv", "venv", "target", "__pycache__", "out", "quickjs"}
 JS = {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"}
 CLIKE = JS | {".blood", ".go", ".rs", ".java", ".kt", ".swift", ".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp"}
 SUFFIXES = {".py", ".sh", ".rb"} | CLIKE
@@ -471,7 +471,7 @@ def is_source(path, base):
 def source_files(root):
     base = Path(root)
     if base.is_file():
-        return [base] if base.suffix in SUFFIXES else []
+        return [base] if base.suffix in SUFFIXES and not SKIPPED_DIRS & set(base.parts) else []
     return [path for path in base.rglob("*") if is_source(path, base)]
 
 

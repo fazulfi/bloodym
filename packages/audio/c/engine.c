@@ -856,35 +856,47 @@ static void bym_load_from_dir(const wchar_t *dir) {
     }
 }
 
+static void bym_load_from_env(void) {
+    wchar_t env[MAX_PATH * 2];
+    DWORD n = GetEnvironmentVariableW(L"BLOODYM_FFMPEG_DIR", env, MAX_PATH * 2);
+    if (n > 0 && n < MAX_PATH * 2) bym_load_from_dir(env);
+}
+
+static void bym_load_beside_exe(void) {
+    wchar_t dir[MAX_PATH * 2];
+    wchar_t env[MAX_PATH * 2];
+    DWORD n = GetModuleFileNameW(NULL, dir, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return;
+    wchar_t *slash = wcsrchr(dir, L'\\');
+    if (!slash) return;
+    *slash = L'\0';
+    bym_load_from_dir(dir);
+    swprintf(env, MAX_PATH * 2, L"%ls\\..\\lib", dir);
+    bym_load_from_dir(env);
+    swprintf(env, MAX_PATH * 2, L"%ls\\..\\..\\ffmpeg\\bin", dir);
+    bym_load_from_dir(env);
+}
+
+static void bym_load_from_cwd(void) {
+    wchar_t dir[MAX_PATH * 2];
+    wchar_t env[MAX_PATH * 2];
+    if (GetCurrentDirectoryW(MAX_PATH, dir) == 0) return;
+    for (int up = 0; up < 8; up++) {
+        swprintf(env, MAX_PATH * 2, L"%ls\\out\\ffmpeg\\bin", dir);
+        bym_load_from_dir(env);
+        wchar_t *slash = wcsrchr(dir, L'\\');
+        if (!slash || slash == dir) break;
+        *slash = L'\0';
+    }
+}
+
 static void bym_load_ffmpeg(void) {
     static int loaded = 0;
     if (loaded) return;
     loaded = 1;
-    wchar_t dir[MAX_PATH * 2];
-    wchar_t env[MAX_PATH * 2];
-    DWORD n = GetEnvironmentVariableW(L"BLOODYM_FFMPEG_DIR", env, MAX_PATH * 2);
-    if (n > 0 && n < MAX_PATH * 2) bym_load_from_dir(env);
-    n = GetModuleFileNameW(NULL, dir, MAX_PATH);
-    if (n > 0 && n < MAX_PATH) {
-        wchar_t *slash = wcsrchr(dir, L'\\');
-        if (slash) {
-            *slash = L'\0';
-            bym_load_from_dir(dir);
-            swprintf(env, MAX_PATH * 2, L"%ls\\..\\lib", dir);
-            bym_load_from_dir(env);
-            swprintf(env, MAX_PATH * 2, L"%ls\\..\\..\\ffmpeg\\bin", dir);
-            bym_load_from_dir(env);
-        }
-    }
-    if (GetCurrentDirectoryW(MAX_PATH, dir) > 0) {
-        for (int up = 0; up < 8; up++) {
-            swprintf(env, MAX_PATH * 2, L"%ls\\out\\ffmpeg\\bin", dir);
-            bym_load_from_dir(env);
-            wchar_t *slash = wcsrchr(dir, L'\\');
-            if (!slash || slash == dir) break;
-            *slash = L'\0';
-        }
-    }
+    bym_load_from_env();
+    bym_load_beside_exe();
+    bym_load_from_cwd();
 }
 #endif
 
