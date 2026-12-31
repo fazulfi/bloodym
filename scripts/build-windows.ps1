@@ -11,6 +11,13 @@ blood pkg fetch
 if ($LASTEXITCODE -ne 0) { throw 'blood pkg fetch failed' }
 blood build gui.main --opt 3 -o out/bloodym-gui.exe
 if ($LASTEXITCODE -ne 0) { throw 'gui build failed' }
+$guiBytes = [IO.File]::ReadAllBytes((Join-Path $root 'out/bloodym-gui.exe'))
+$guiPe = [BitConverter]::ToInt32($guiBytes, 0x3c)
+if ($guiBytes[$guiPe] -ne 0x50 -or $guiBytes[$guiPe + 1] -ne 0x45) { throw 'gui output is not a PE file' }
+$guiBytes[$guiPe + 0x5c] = 2
+$guiBytes[$guiPe + 0x5d] = 0
+[IO.File]::WriteAllBytes((Join-Path $root 'out/bloodym-gui.exe'), $guiBytes)
+& (Join-Path $root 'scripts/embed-icon-windows.ps1') -Exe (Join-Path $root 'out/bloodym-gui.exe') -Icon (Join-Path $root 'windows/bloodym.ico')
 blood build bloodym.main --opt 3 -o out/bloodym.exe
 if ($LASTEXITCODE -ne 0) { throw 'tui build failed' }
 

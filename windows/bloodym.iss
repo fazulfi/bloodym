@@ -18,6 +18,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\out
 OutputBaseFilename=Bloodym-setup-win64
+SetupIconFile=bloodym.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
