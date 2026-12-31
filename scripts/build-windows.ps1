@@ -32,6 +32,9 @@ if ($LASTEXITCODE -ne 0) { throw 'unlock helper build failed' }
 & clang @common -o out/bloodym-update.exe windows/bloodym-update.c -Xlinker winhttp.lib -Xlinker shell32.lib
 if ($LASTEXITCODE -ne 0) { throw 'update helper build failed' }
 
+& clang @common -D_CRT_SECURE_NO_WARNINGS -o out/unlock-fixture.exe fixtures/unlock_fixture.c
+if ($LASTEXITCODE -ne 0) { throw 'unlock fixture build failed' }
+
 if (Test-Path 'windows/bloodym-signin.c') {
     if (-not (Test-Path 'out/webview2/WebView2LoaderStatic.lib')) {
         & pwsh -NoProfile -File scripts/webview2-win.ps1

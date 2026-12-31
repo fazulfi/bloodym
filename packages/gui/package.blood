@@ -11,7 +11,7 @@ Package {
             libs: ["wayland-client", "xcb"]
             ld_flags: ["-pthread"]
         }
-        windows: Link { c_sources: ["c/win/glass_win.c", "c/win/now_playing_win.c"], include_dirs: ["c", "c/win"] }
+        windows: Link { c_sources: ["c/win/glass_win.c", "c/win/now_playing_win.c"], include_dirs: ["c", "c/win"], libs: ["windowsapp", "ole32", "user32"] }
         macos: Link {
             c_sources: ["c/glass_macos.m", "c/now_playing_macos.m"]
             include_dirs: ["c"]

@@ -40,7 +40,9 @@ Get-FileHash -Algorithm SHA256 .\Bloodym-setup-win64.exe
 
 ### Media keys and SMTC
 
-The Windows now-playing bridge (`packages/gui/c/win/now_playing_win.c`) is a stub in this version: the app builds and runs, but System Media Transport Controls and hardware media keys are not wired up yet. Use the in-app controls or the keyboard shortcuts listed in the README.
+`packages/gui/c/win/now_playing_win.c` implements the now-playing bridge with WinRT System Media Transport Controls (SMTC). `bym_now_open` starts a dedicated MTA thread that owns a hidden top-level window, obtains `ISystemMediaTransportControls` through `ISystemMediaTransportControlsInterop::GetForWindow`, and subscribes to `ButtonPressed` and `PlaybackPositionChangeRequested`. `bym_now_show` publishes title, artist, album, playback status, timeline position/duration and the enabled transport buttons; hardware media keys (play/pause/next/previous) and the SMTC seek bar arrive as orders in the same queue the macOS bridge uses, and the UI drains them through `NowCenter.take` (`take_remotes`). Album art is not published to SMTC yet; the in-app overlay still shows it. When SMTC cannot be created (for example on stripped-down Windows Server installs) `bym_now_open` returns `0`, the app keeps working, and the in-app controls and keyboard shortcuts remain available.
+
+Worker-to-UI wake on Windows uses a documented fallback: Blood's Windows UI host does not watch file descriptors (`blood_ui_watch_fd` returns `0`), so `Wake.open` yields `-1/-1` and the UI runner caps its wait at the degraded-FD ceiling of 4 ms while an FD watch is declared. Worker messages and SMTC orders are therefore picked up within a few milliseconds of the next runner turn instead of through a pipe wake.
 
 ## Building
 

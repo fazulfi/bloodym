@@ -39,6 +39,11 @@ jobs:
           foreach ($dll in 'avcodec-62.dll', 'avformat-62.dll', 'avutil-60.dll', 'swresample-6.dll') {
             Copy-Item "out/ffmpeg/bin/$dll" "$env:SystemRoot\System32\$dll" -Force
           }
+      - name: Build the unlock fixture
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          clang -O2 -std=c17 -D_CRT_SECURE_NO_WARNINGS -o out/unlock-fixture.exe fixtures/unlock_fixture.c
       - name: Run the test suite
         run: blood test
       - name: Build and replay fixtures
