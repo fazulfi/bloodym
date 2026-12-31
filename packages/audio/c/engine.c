@@ -25,6 +25,11 @@
 #include <pthread/qos.h>
 #elif defined(_WIN32)
 #include <psapi.h>
+#elif defined(__linux__)
+#include <dlfcn.h>
+#include <stddef.h>
+#include <sys/resource.h>
+#include <unistd.h>
 #endif
 
 #define BYM_STOPPED 0
@@ -666,9 +671,95 @@ static int32_t take_job(BymEngine *e, char *url, char *ua) {
     return 1;
 }
 
+#ifdef __linux__
+#define BYM_AUDIO_NICE (-11)
+
+typedef struct {
+    void *(*get_priv)(int, void *);
+    void (*set_exit)(void *, uint32_t);
+    void *(*send_block)(void *, void *, int, void *);
+    void (*conn_close)(void *);
+    void (*conn_unref)(void *);
+    void *(*new_call)(const char *, const char *, const char *, const char *);
+    uint32_t (*append)(void *, int, ...);
+    void (*msg_unref)(void *);
+} BymDbusApi;
+
+typedef struct {
+    const char *name;
+    size_t off;
+} BymDbusSym;
+
+static pthread_once_t g_dbus_once = PTHREAD_ONCE_INIT;
+static BymDbusApi g_dbus;
+static int g_dbus_ok;
+
+static void load_dbus_api(void) {
+    static const BymDbusSym syms[] = {
+        { "dbus_bus_get_private", offsetof(BymDbusApi, get_priv) },
+        { "dbus_connection_set_exit_on_disconnect", offsetof(BymDbusApi, set_exit) },
+        { "dbus_connection_send_with_reply_and_block", offsetof(BymDbusApi, send_block) },
+        { "dbus_connection_close", offsetof(BymDbusApi, conn_close) },
+        { "dbus_connection_unref", offsetof(BymDbusApi, conn_unref) },
+        { "dbus_message_new_method_call", offsetof(BymDbusApi, new_call) },
+        { "dbus_message_append_args", offsetof(BymDbusApi, append) },
+        { "dbus_message_unref", offsetof(BymDbusApi, msg_unref) },
+    };
+    void *lib = dlopen("libdbus-1.so.3", RTLD_LAZY | RTLD_LOCAL);
+    if (!lib) return;
+    BymDbusApi tmp;
+    memset(&tmp, 0, sizeof(tmp));
+    for (size_t i = 0; i < sizeof(syms) / sizeof(syms[0]); i++) {
+        void *sym = dlsym(lib, syms[i].name);
+        if (!sym) {
+            dlclose(lib);
+            return;
+        }
+        memcpy((uint8_t *)&tmp + syms[i].off, &sym, sizeof(sym));
+    }
+    g_dbus = tmp;
+    g_dbus_ok = 1;
+}
+
+static uint64_t linux_tid(void) {
+    char buf[64];
+    ssize_t n = readlink("/proc/thread-self", buf, sizeof(buf) - 1);
+    if (n <= 0) return 0;
+    buf[n] = '\0';
+    const char *slash = strrchr(buf, '/');
+    return slash ? (uint64_t)strtoull(slash + 1, NULL, 10) : 0;
+}
+
+static void rtkit_send(void *conn, uint64_t tid, int32_t nice_val) {
+    void *msg = g_dbus.new_call("org.freedesktop.RealtimeKit1", "/org/freedesktop/RealtimeKit1",
+                                "org.freedesktop.RealtimeKit1", "MakeThreadHighPriority");
+    if (!msg) return;
+    if (g_dbus.append(msg, (int)'t', &tid, (int)'i', &nice_val, 0)) {
+        void *reply = g_dbus.send_block(conn, msg, 250, NULL);
+        if (reply) g_dbus.msg_unref(reply);
+    }
+    g_dbus.msg_unref(msg);
+}
+
+static void rtkit_raise(void) {
+    pthread_once(&g_dbus_once, load_dbus_api);
+    uint64_t tid = g_dbus_ok ? linux_tid() : 0;
+    if (!tid) return;
+    void *conn = g_dbus.get_priv(1, NULL);
+    if (!conn) return;
+    g_dbus.set_exit(conn, 0);
+    rtkit_send(conn, tid, BYM_AUDIO_NICE);
+    g_dbus.conn_close(conn);
+    g_dbus.conn_unref(conn);
+}
+#endif
+
 static void raise_priority(void) {
 #ifdef __APPLE__
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#elif defined(__linux__)
+    if (setpriority(PRIO_PROCESS, 0, BYM_AUDIO_NICE) == 0) return;
+    rtkit_raise();
 #endif
 }
 

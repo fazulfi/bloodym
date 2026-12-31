@@ -43,7 +43,7 @@ priv fn Bench.click(mut b: Bench, x: f32, y: f32) {
 }
 
 priv fn Bench.chord(mut b: Bench, c: u8) {
-    let mods = if on_mac() { ui.Mods { cmd: true } } else { ui.Mods { ctrl: true } }
+    let mods = ui.Mods { cmd: true }
     b.send(.Key { key: .Char { ch: c.to_u32() }, mods })
 }
 

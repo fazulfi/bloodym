@@ -21,4 +21,13 @@ printf '\xff\xfe' >"$dir/binary.js"
 for name in half broken binary empty missing; do refuses unlock "$dir/$name.js" abc xyz; done
 refuses prepare "$dir/broken.js" "$dir/out.js"
 [ ! -e "$dir/out.js" ]
-echo "checked linux unlocker: a solved pair, and broken scripts refused in one line"
+
+if [ "$(uname)" = Linux ]; then
+  clang -std=c17 -O2 -Wall -Wextra -Werror -pthread -Ipackages/innertube/c \
+    packages/innertube/c/jsc_unlock_linux.c scripts/jsc_unlock_linux_test.c -o "$dir/jsc_unlock_test"
+  "$dir/jsc_unlock_test" "$dir"
+  clang -std=c17 -O2 -Wall -Wextra -Werror -pthread -DTEST_MISSING_LIB -Ipackages/innertube/c \
+    scripts/jsc_unlock_linux_test.c -o "$dir/missing_lib_test"
+  "$dir/missing_lib_test" "$dir/good.js"
+fi
+echo "checked linux unlocker: native JSC, missing-library fallback, and broken scripts refused in one line"

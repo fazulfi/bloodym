@@ -81,7 +81,7 @@ priv fn plain_keys(s: State) -> Vec<(ui.KeyIn, Msg)> {
 
 priv fn bind_keys(mut v: ui.View<Msg>, s: State) {
     v.key(.Escape, ui.Mods {}, .Escape)
-    let mods = if on_mac() { ui.Mods { cmd: true } } else { ui.Mods { ctrl: true } }
+    let mods = ui.Mods { cmd: true }
     for (key, msg) in chords() { v.key(key, mods, msg.clone()) }
     if s.core.palette is .Some(_) { return }
     for (key, msg) in plain_keys(s) { v.key(key, ui.Mods {}, msg.clone()) }

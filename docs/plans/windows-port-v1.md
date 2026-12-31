@@ -1,6 +1,6 @@
 # Windows port v1 — plan
 
-Status: proposed · Base: PR #23 (`existinge/windows-port`, 18f03ca) on top of `origin/main` b17422e
+Status: proposed · Base: PR #23 (`existinge/windows-port`, 18f03ca) merged with `origin/main` b1daf57 in this branch
 Owner of execution: build agent driven by `docs/plans/windows-port-v1-megaprompt.md`
 
 ## 1. Decisions (locked by user)
@@ -20,7 +20,8 @@ Owner of execution: build agent driven by `docs/plans/windows-port-v1-megaprompt
 
 ## 2. Current state — evidence
 
-- `origin/main` = `b17422e` (2026-12-30). No Windows code on main:
+- `origin/main` moved to `b1daf57` (2026-12-31): PRs #16/#21 merged (Linux JSC unlock in-process via JavaScriptCoreGTK, audio thread priority, X11 hidden window, Ctrl shortcuts). PR #23 as pushed had conflicts with this in `packages/audio/c/engine.c` and `packages/gui/package.blood`; this branch merges main and resolves both (keep Linux+Windows blocks). Main's `jsc_unlock_linux.c` (330 lines) is now a real in-process JSC binding, so the Windows QuickJS helper should mirror its structure, not the old stub.
+- `origin/main` at `b17422e` (base of PR #23). No Windows code on main:
   - `packages/audio/package.blood:11,16` only `linux:`/`macos:` links; no `windows:`.
   - `packages/gui/package.blood:7,8` only Linux/macOS C sources.
   - `packages/innertube/package.blood:7,8` only `jsc_unlock_linux.c` / `jsc_unlock_macos.m`.
@@ -59,6 +60,7 @@ Owner of execution: build agent driven by `docs/plans/windows-port-v1-megaprompt
 - Red-first tests: extend `scripts/sink_windows_test.c` (already 8) with `bym_sink_latency_ms`, `bym_sink_hold/wake` and a "device removed → reopen" case mirroring `sink_macos_test.c`.
 
 ### 4.2 Premium unlock (`packages/innertube/c/jsc_unlock_windows.c` → real implementation)
+- Mirror main's new `packages/innertube/c/jsc_unlock_linux.c` (330 lines, `bym_jsc_unlock` signature unchanged, 16 MB script cap, `dlopen` of JSC): on Windows use QuickJS instead of JSC.
 - Vendor QuickJS under `packages/innertube/c/quickjs/` (LICENSE included, add to `THIRD-PARTY.md`).
 - Implement `bym_jsc_unlock(script, sig, pace, out, cap)`: read script, evaluate `assets/solver/lib.min.js` + shim + `core.min.js` + prepare snippet, then the unlock snippet — port the exact JS snippets from `linux/bloodym-unlock` lines 9-16.
 - `bloodym-unlock.exe` (or reuse `bym_jsc_unlock` from the GUI binary): verbs `prepare PLAYER OUT` and `unlock SCRIPT SIG PACE`; `Lock.uses_native_unlock` (`packages/innertube/lock.blood:114-116`) must also accept `bloodym-unlock.exe`.
