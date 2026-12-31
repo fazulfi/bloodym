@@ -36,7 +36,7 @@ foreach ($dll in 'avcodec-62.dll', 'avformat-62.dll', 'avutil-60.dll', 'swresamp
 }
 
 $repoOut = Join-Path (Split-Path -Parent $PSScriptRoot) 'out'
-foreach ($item in 'ffmpeg', 'webview2', 'webview2.nupkg', 'win64', 'bloodym.exe', 'bloodym-gui.exe', 'bloodym-unlock.exe', 'bloodym-update.exe', 'bloodym-signin.exe', 'version') {
+foreach ($item in 'ffmpeg', 'webview2', 'webview2.nupkg', 'win64', 'bloodym.exe', 'bloodym-gui.exe', 'bloodym-unlock.exe', 'bloodym-update.exe', 'bloodym-signin.exe', 'unlock-fixture.exe', 'version') {
     Remove-IfExists (Join-Path $repoOut $item)
 }
 Get-ChildItem -Path $repoOut -Filter 'Bloodym-*' -ErrorAction SilentlyContinue | ForEach-Object { Remove-IfExists $_.FullName }
@@ -47,6 +47,7 @@ Get-ChildItem -Path $env:TEMP -Filter 'bloodym-*' -ErrorAction SilentlyContinue 
 if (-not $KeepToolchain) {
     Remove-IfExists 'C:\Program Files\LLVM'
     Remove-IfExists 'C:\Program Files\PowerShell\7'
+    Remove-IfExists 'C:\Program Files (x86)\Inno Setup 6'
     Remove-IfExists (Join-Path $env:LOCALAPPDATA 'Programs\Blood')
     Remove-IfExists 'C:\Program Files (x86)\Windows Kits\10\Include\10.0.26100.0'
     Remove-IfExists 'C:\Program Files (x86)\Windows Kits\10\Lib\10.0.26100.0'
