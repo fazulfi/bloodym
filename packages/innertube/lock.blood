@@ -113,6 +113,7 @@ pub fn Lock.turned(mut l: Lock) { l.strikes = 0 }
 
 priv fn uses_native_unlock(helper: str) -> bool {
     helper == "bloodym-unlock" || helper.ends_with("/bloodym-unlock")
+        || helper == "bloodym-unlock.exe" || helper.ends_with("\\bloodym-unlock.exe")
 }
 
 priv fn unlock_native(script: str, sig: str, pace: str) -> Option<str> needs { JscUnlock } {

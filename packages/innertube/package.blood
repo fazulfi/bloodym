@@ -17,8 +17,16 @@ Package {
             frameworks: ["Foundation", "JavaScriptCore"]
         }
         windows: Link {
-            c_sources: ["c/jsc_unlock_windows.c"]
-            include_dirs: ["c"]
+            c_sources: [
+                "c/jsc_unlock_windows.c",
+                "c/quickjs/quickjs.c",
+                "c/quickjs/cutils.c",
+                "c/quickjs/libregexp.c",
+                "c/quickjs/libunicode.c",
+                "c/quickjs/xsum.c",
+            ]
+            include_dirs: ["c", "c/quickjs"]
+            c_flags: ["-std=c17", "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-sign-compare", "-Wno-missing-field-initializers", "-DWIN32_LEAN_AND_MEAN"]
         }
     }
     deps: [
