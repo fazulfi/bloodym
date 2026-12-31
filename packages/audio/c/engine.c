@@ -25,6 +25,7 @@
 #include <pthread/qos.h>
 #elif defined(_WIN32)
 #include <psapi.h>
+#include <windows.h>
 #elif defined(__linux__)
 #include <dlfcn.h>
 #include <stddef.h>
@@ -840,7 +841,57 @@ static int32_t start_threads(BymEngine *e) {
     return -1;
 }
 
+#ifdef _WIN32
+static const wchar_t *const BYM_FFMPEG_DLLS[] = {
+    L"avcodec-62.dll", L"avformat-62.dll", L"avutil-60.dll", L"swresample-6.dll",
+};
+
+static void bym_load_from_dir(const wchar_t *dir) {
+    wchar_t path[MAX_PATH * 2];
+    for (size_t i = 0; i < sizeof(BYM_FFMPEG_DLLS) / sizeof(BYM_FFMPEG_DLLS[0]); i++) {
+        int n = swprintf(path, sizeof(path) / sizeof(path[0]), L"%ls\\%ls", dir, BYM_FFMPEG_DLLS[i]);
+        if (n <= 0 || (size_t)n >= sizeof(path) / sizeof(path[0])) continue;
+        if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) continue;
+        LoadLibraryExW(path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+    }
+}
+
+static void bym_load_ffmpeg(void) {
+    static int loaded = 0;
+    if (loaded) return;
+    loaded = 1;
+    wchar_t dir[MAX_PATH * 2];
+    wchar_t env[MAX_PATH * 2];
+    DWORD n = GetEnvironmentVariableW(L"BLOODYM_FFMPEG_DIR", env, MAX_PATH * 2);
+    if (n > 0 && n < MAX_PATH * 2) bym_load_from_dir(env);
+    n = GetModuleFileNameW(NULL, dir, MAX_PATH);
+    if (n > 0 && n < MAX_PATH) {
+        wchar_t *slash = wcsrchr(dir, L'\\');
+        if (slash) {
+            *slash = L'\0';
+            bym_load_from_dir(dir);
+            swprintf(env, MAX_PATH * 2, L"%ls\\..\\lib", dir);
+            bym_load_from_dir(env);
+            swprintf(env, MAX_PATH * 2, L"%ls\\..\\..\\ffmpeg\\bin", dir);
+            bym_load_from_dir(env);
+        }
+    }
+    if (GetCurrentDirectoryW(MAX_PATH, dir) > 0) {
+        for (int up = 0; up < 8; up++) {
+            swprintf(env, MAX_PATH * 2, L"%ls\\out\\ffmpeg\\bin", dir);
+            bym_load_from_dir(env);
+            wchar_t *slash = wcsrchr(dir, L'\\');
+            if (!slash || slash == dir) break;
+            *slash = L'\0';
+        }
+    }
+}
+#endif
+
 BymEngine *bym_create(int32_t null_output) {
+#ifdef _WIN32
+    bym_load_ffmpeg();
+#endif
     av_log_set_level(AV_LOG_QUIET);
     avformat_network_init();
     BymEngine *e = (BymEngine *)calloc(1, sizeof(BymEngine));

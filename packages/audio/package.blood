@@ -25,6 +25,12 @@ Package {
             include_dirs: ["c", "c/win", "third_party/ffmpeg/include"]
             libs: ["avformat", "avcodec", "avutil", "swresample", "ole32"]
             lib_dirs: ["third_party/ffmpeg/lib"]
+            ld_flags: [
+                "-Wl,/DELAYLOAD:avcodec-62.dll",
+                "-Wl,/DELAYLOAD:avformat-62.dll",
+                "-Wl,/DELAYLOAD:avutil-60.dll",
+                "-Wl,/DELAYLOAD:swresample-6.dll",
+            ]
         }
     }
 }
