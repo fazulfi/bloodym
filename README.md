@@ -63,6 +63,8 @@ sudo apt install ./Bloodym-*.deb
 
 Bloodym is then in your applications menu, and `bloodym` starts the terminal version. The app asks GitHub for a newer version when it opens and every hour after that, and a button above your account opens the download page. Install the newer file the same way, then reopen Bloodym. On other systems, build it from source as described below.
 
+**Windows** (Windows 10 or 11, x64): download `Bloodym-setup-win64.exe` from the [latest release](https://github.com/gusquadri/bloodym/releases/latest) and run it, or unzip `Bloodym-portable-win64.zip` anywhere and run `bloodym-gui.exe`. The installer is per-user and puts Bloodym in `%LOCALAPPDATA%\Programs\Bloodym`, with shortcuts for the desktop app and the terminal version (`bloodym.exe`). The binaries are not code-signed yet, so SmartScreen may warn you the first time: choose "More info" and "Run anyway". The app asks GitHub for a newer version when it opens and every hour after that, and a button above your account opens the download page. Signing in opens a WebView2 window (Microsoft Edge WebView2 Runtime, already present on Windows 11 and most Windows 10 machines) and keeps the session in Windows Credential Manager under `Bloodym:youtube-music`. See [docs/windows.md](docs/windows.md) for details.
+
 ## Build from source
 
 Bloodym is written in [Blood](https://blood-lang.org) `0.0.25`.
@@ -101,6 +103,22 @@ install -m 755 linux/bloodym-signin linux/bloodym-unlock out/
 The package names are for Ubuntu and Debian. The session is kept in your keyring. Without `bloodym-signin` the app opens as a guest.
 
 If [yt-dlp](https://github.com/yt-dlp/yt-dlp) is installed, Bloodym falls back to it for songs it cannot open itself.
+
+### Windows
+
+Install LLVM (clang/lld-link), the Visual Studio Build Tools with the Windows SDK, PowerShell 7 and [Blood](https://github.com/anomalyco/blood) `0.0.25` on `PATH`, then:
+
+```powershell
+blood pkg fetch
+pwsh scripts/ffmpeg-win.ps1
+pwsh scripts/webview2-win.ps1
+pwsh scripts/build-windows.ps1
+.\out\win64loodym-gui.exe
+```
+
+`scripts/build-windows.ps1` builds `out/bloodym.exe`, `out/bloodym-gui.exe`, `out/bloodym-unlock.exe`, `out/bloodym-update.exe` and `out/bloodym-signin.exe`, and stages them with FFmpeg, fonts, solver assets and `version` in `out/win64/`. `pwsh scripts/package-windows.ps1` makes `out/Bloodym-portable-win64.zip` (with `.sha256`) and, when Inno Setup 6 (`ISCC.exe`) is installed, `out/Bloodym-setup-win64.exe`.
+
+`blood test` on Windows passes 195 tests and skips 3 POSIX-only unlock-fixture tests. Cacheable native tests run with a minimal `PATH` (`System32;Windows`), so the four FFmpeg DLLs must be visible there for the test run; the Windows CI workflow copies them into `System32` before running the suite (the runner is elevated). The shipped executables do not need that: they delay-load FFmpeg and look for the DLLs beside the executable, in `..\lib`, or in `outfmpegin`.
 
 ### Try it offline
 

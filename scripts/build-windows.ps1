@@ -33,6 +33,10 @@ if ($LASTEXITCODE -ne 0) { throw 'unlock helper build failed' }
 if ($LASTEXITCODE -ne 0) { throw 'update helper build failed' }
 
 if (Test-Path 'windows/bloodym-signin.c') {
+    if (-not (Test-Path 'out/webview2/WebView2LoaderStatic.lib')) {
+        & pwsh -NoProfile -File scripts/webview2-win.ps1
+        if ($LASTEXITCODE -ne 0) { throw 'webview2-win.ps1 failed' }
+    }
     $signinLibs = @('-Xlinker', 'advapi32.lib', '-Xlinker', 'ole32.lib', '-Xlinker', 'user32.lib')
     if (Test-Path 'out/webview2/WebView2LoaderStatic.lib') {
         $signinLibs = @('-Xlinker', 'out/webview2/WebView2LoaderStatic.lib', '-Xlinker', 'advapi32.lib', '-Xlinker', 'ole32.lib', '-Xlinker', 'user32.lib', '-Xlinker', 'version.lib', '-Xlinker', 'shlwapi.lib')
