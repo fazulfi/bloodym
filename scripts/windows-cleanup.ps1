@@ -9,7 +9,7 @@ $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIden
 if (-not $Force) {
     Write-Host 'This removes build/test leftovers and, unless -KeepToolchain is given, the toolchain installed for the Windows port:'
     Write-Host '  - FFmpeg DLLs copied into System32 (avcodec-62, avformat-62, avutil-60, swresample-6)'
-    Write-Host '  - LLVM, PowerShell 7, Blood 0.0.25 and Windows SDK 10.0.26100.0'
+    Write-Host '  - LLVM, PowerShell 7, Blood 0.0.25, Inno Setup 6 and Windows SDK 10.0.26100.0'
     Write-Host '  - out/ffmpeg, out/webview2, out/win64, out/*.exe and helper build outputs'
     Write-Host '  - %TEMP%\opencode and %TEMP%\bloodym-* scratch folders'
     Write-Host 'Run again with -Force to proceed.'

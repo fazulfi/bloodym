@@ -64,7 +64,15 @@ $env:PATH = "$PWD\out\ffmpeg\bin;$env:PATH"
 blood test
 ```
 
-`blood test` passes 195 tests and skips 3 tests that need a POSIX shell fixture (`@target(os: "linux", os: "macos")`). The Windows test runner scrubs `PATH` to `C:\Windows\System32;C:\Windows` for cacheable native tests, and the native test binaries import the four FFmpeg DLLs; those DLLs must therefore be in `System32` (or beside the test binary) for the suite to run. The CI workflow copies them there before `blood test`; the shipped executables do not rely on this because they delay-load FFmpeg and search for the DLLs beside the executable, in `..\lib`, and in `out\ffmpeg\bin`.
+`blood test` picks 198 tests on Windows and all 198 pass; 3 POSIX-only tests that need `fixtures/unlock.sh` stay skipped (`@target(os: "linux", os: "macos")`) and their Windows equivalents live in `packages/innertube/unlock_windows_tests.blood`, using the small native fixture `fixtures/unlock_fixture.c` compiled to `out/unlock-fixture.exe` by `scripts/build-windows.ps1` (the CI workflow builds it before running the suite). The Windows test runner scrubs `PATH` to `C:\Windows\System32;C:\Windows` for cacheable native tests, and the native test binaries import the four FFmpeg DLLs; those DLLs must therefore be in `System32` (or beside the test binary) for the suite to run. The CI workflow copies them there before `blood test`; the shipped executables do not rely on this because they delay-load FFmpeg and search for the DLLs beside the executable, in `..\lib`, and in `out\ffmpeg\bin`.
+
+Quality gate on a Windows host (the dev container path is Linux-only):
+
+```bash
+GATE_ON_HOST=1 QUALITY_BASE=origin/main bash scripts/quality
+```
+
+Vendored QuickJS sources under `packages/innertube/c/quickjs/` are excluded from the comment and complexity checks.
 
 Helper checks:
 
