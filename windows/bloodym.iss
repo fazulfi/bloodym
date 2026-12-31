@@ -38,7 +38,6 @@ Source: "..\out\win64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 
 [Icons]
 Name: "{group}\Bloodym"; Filename: "{app}\bloodym-gui.exe"; Tasks: startmenu
-Name: "{group}\Bloodym (terminal)"; Filename: "{app}\bloodym.exe"; Tasks: startmenu
 Name: "{group}\Uninstall Bloodym"; Filename: "{uninstallexe}"; Tasks: startmenu
 Name: "{autodesktop}\Bloodym"; Filename: "{app}\bloodym-gui.exe"; Tasks: desktopicon
 
